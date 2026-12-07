@@ -198,7 +198,7 @@ textarea.note{min-height:120px}
 
 <script>
 'use strict';
-const APP_VERSION = '1.3.3';
+const APP_VERSION = '1.3.4';
 const SCHEMA = 1;
 
 /* ===== 아이콘 ===== */
@@ -794,7 +794,7 @@ async function shareBackup(){
   const b = backupFile();
   let file = null; try{ file = new File([b.text], b.name, { type:'text/plain' }); }catch(e){}
   if(file && navigator.canShare && navigator.canShare({ files:[file] })){
-    try{ await navigator.share({ files:[file], title:'작업일지 백업' }); S.settings.lastBackup = Date.now(); await save(); refresh(); toast('백업을 보냈습니다'); }
+    try{ await navigator.share({ files:[file] }); S.settings.lastBackup = Date.now(); await save(); refresh(); toast('백업을 보냈습니다'); }
     catch(e){ if(e.name !== 'AbortError') { toast('공유가 안 되어 다운로드 폴더에 저장합니다'); await exportBackup(); } }
     return;
   }
