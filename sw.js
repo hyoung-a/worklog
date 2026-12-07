@@ -1,5 +1,5 @@
 // 앱 화면 파일만 저장해 두어 인터넷 없이도 열리게 합니다. (기록 내용은 여기 저장되지 않습니다)
-const CACHE = 'worklog-v1.0.0';
+const CACHE = 'worklog-v1.1.3';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

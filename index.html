@@ -45,6 +45,7 @@ h2 .meta{font-weight:400;display:inline}
 .row input[type=checkbox]{width:22px;height:22px;margin:1px 0 0;accent-color:var(--acc);flex:none}
 .rowmain{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
 .rowmain .ttl{font-size:15px;word-break:break-all}
+.tm{color:var(--acc2);font-weight:700;margin-right:2px}
 .row.done .ttl{color:var(--sub);text-decoration:line-through}
 .warnc{background:#FFF4F2;border-color:#F2D3CD}
 /* 기록 카드 */
@@ -77,7 +78,7 @@ h2 .meta{font-weight:400;display:inline}
 .wdh{font-size:11px;color:var(--sub);text-align:center;padding:2px 0}
 .bars{padding:8px 8px 10px;display:flex;flex-direction:column;gap:4px}
 .barg{gap:4px 0}
-.pbar{height:26px;color:#fff;font-size:12px;font-weight:500;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.pbar{height:26px;font-size:12px;font-weight:500;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .pbar.pdone{opacity:.45}
 .day{display:flex;gap:6px;padding:4px 4px 4px 0}
 .day.today{border:2px solid var(--acc)}
@@ -139,6 +140,7 @@ textarea.note{min-height:120px}
 .pchip{height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--line);background:#fff;font-size:14px}
 .pchip.on{border-width:2px;font-weight:700}
 .pchip.add{border-style:dashed;color:var(--sub);background:none}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .tchip{height:42px;border-radius:12px;border:1px solid var(--line);background:#fff;text-align:center;font-size:14px}
 .tchip.on{border:2px solid var(--acc);background:var(--accbg);color:var(--acc2);font-weight:700}
@@ -182,7 +184,7 @@ textarea.note{min-height:120px}
 
 <script>
 'use strict';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.3';
 const SCHEMA = 1;
 
 /* ===== 아이콘 ===== */
@@ -205,10 +207,10 @@ const I = {
   navSearch: sv('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', 22),
 };
 const COLORS = [
-  { solid:'#C2571A', bg:'#FBEBDD', fg:'#9A4313' }, { solid:'#0E7C7B', bg:'#DDF0EF', fg:'#0B6463' },
-  { solid:'#7046C0', bg:'#ECE5F8', fg:'#5B36A0' }, { solid:'#2F5BD3', bg:'#E9EEFB', fg:'#1E3F9E' },
-  { solid:'#3B7D2E', bg:'#E3F0DE', fg:'#2E6324' }, { solid:'#B83A78', bg:'#F7E1EC', fg:'#942E60' },
-  { solid:'#8A6A3B', bg:'#F1EADF', fg:'#6B5230' }, { solid:'#5F6670', bg:'#EBECEA', fg:'#474D55' },
+  { solid:'#E8590C', bg:'#FBE4D8', fg:'#A94109', tx:'#1F2328', name:'주황' }, { solid:'#2F9E44', bg:'#DEEFE1', fg:'#216F30', tx:'#1F2328', name:'초록' },
+  { solid:'#9C36B5', bg:'#EFDFF3', fg:'#9232A9', tx:'#FFFFFF', name:'보라' }, { solid:'#1C3FAA', bg:'#DBE0F1', fg:'#1C3FAA', tx:'#FFFFFF', name:'남색' },
+  { solid:'#F2B705', bg:'#FDF3D7', fg:'#846403', tx:'#1F2328', name:'노랑' }, { solid:'#E64980', bg:'#FBE2EB', fg:'#BA1A52', tx:'#1F2328', name:'분홍' },
+  { solid:'#4DABF7', bg:'#E3F2FE', fg:'#0866B2', tx:'#1F2328', name:'하늘' }, { solid:'#7D8590', bg:'#EAEBED', fg:'#5D646D', tx:'#1F2328', name:'회색' },
 ];
 const TYPES = ['통화','회의','작업','메모'];
 const WD = ['일','월','화','수','목','금','토'];
@@ -241,7 +243,10 @@ const nowTime = () => { const d = new Date(); return pad(d.getHours())+':'+pad(d
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
 const wdc = s => { const w = pd(s).getDay(); return w===0?'sun':w===6?'sat':''; };
 const byDateDesc = (a,b) => (b.date+(b.time||'')).localeCompare(a.date+(a.time||''));
-const byTask = (a,b) => (a.done-b.done) || (a.createdAt-b.createdAt);
+const byDue = (a,b) => ((a.date||'9999')+(a.time||'99')).localeCompare((b.date||'9999')+(b.time||'99'));
+const timeText = x => x.time ? (x.tmode==='at' ? x.time : x.time+'까지') : '';
+const dueText = x => x.date ? fmtSW(x.date) + (x.time ? ' '+timeText(x) : '') : '마감 없음';
+const byTask = (a,b) => (a.done-b.done) || ((a.time?0:1)-(b.time?0:1)) || (a.time||'').localeCompare(b.time||'') || (a.createdAt-b.createdAt);
 function toast(m){ const d = document.createElement('div'); d.className='toast'; d.textContent=m; document.body.appendChild(d); setTimeout(()=>d.remove(),2400); }
 const empty = m => `<div class="empty">${h(m)}</div>`;
 
@@ -270,6 +275,10 @@ const P = id => S.projects.find(p=>p.id===id);
 const col = id => COLORS[((P(id)||{color:7}).color) % COLORS.length];
 const activeProjects = () => S.projects.filter(p=>!p.archived);
 function chip(pid){ const p = P(pid); if(!p) return ''; const c = col(pid); return `<span class="chip" style="background:${c.bg};color:${c.fg}">${h(p.name)}</span>`; }
+function projCounts(pid){
+  const l = S.logs.filter(x=>x.projectId===pid).length, t = S.tasks.filter(x=>x.projectId===pid).length, p = S.periods.filter(x=>x.projectId===pid).length;
+  return { total:l+t+p, text:[l?`기록 ${l}개`:'', t?`할 일 ${t}개`:'', p?`기간 업무 ${p}개`:''].filter(Boolean).join(', ') };
+}
 function defaultProject(){ const id = S.settings.lastProjectId; return (P(id) && !P(id).archived) ? id : (activeProjects()[0]||{}).id || null; }
 function nextColor(){ const used = activeProjects().map(p=>p.color); for(let i=0;i<7;i++) if(!used.includes(i)) return i; return S.projects.length % 8; }
 
@@ -292,14 +301,14 @@ function periodCard(p){
 function taskRow(x, o={}){
   const src = x.logId ? S.logs.find(l=>l.id===x.logId) : null;
   const per = x.periodId ? S.periods.find(p=>p.id===x.periodId) : null;
-  const late = !x.done && x.date < today();
+  const late = !x.done && !!x.date && x.date < today();
   const meta = [ o.noChip?'':chip(x.projectId),
-    o.showDate ? `<span${late?' class="red"':''}>${fmtSW(x.date)}${late?' · 밀림':''}</span>` : '',
+    o.showDate ? `<span${late?' class="red"':''}>${x.date?fmtSW(x.date):'마감 없음'}${late?' · 밀림':''}</span>` : '',
     src ? `<span>${fmtS(src.date)} ${h(src.type||'기록')}에서</span>` : '',
     per ? `<span>${h(per.title)}</span>` : '' ].filter(Boolean).join('');
   return `<div class="row ${x.done?'done':''}">
     <input type="checkbox" ${x.done?'checked':''} data-act="toggle" data-id="${x.id}" aria-label="${h(x.title)} 완료" ${DEV.viewOnly?'disabled':''}>
-    <button class="rowmain" data-act="edit-task" data-id="${x.id}"><span class="ttl">${h(x.title)}</span>${meta?`<span class="meta">${meta}</span>`:''}</button>
+    <button class="rowmain" data-act="edit-task" data-id="${x.id}"><span class="ttl">${x.time?`<b class="tm">${timeText(x)}</b> `:''}${h(x.title)}</span>${meta?`<span class="meta">${meta}</span>`:''}</button>
   </div>`;
 }
 function logCard(l, o={}){
@@ -334,14 +343,16 @@ function vToday(){
   const t = today();
   const periods = S.periods.filter(p=>!p.done && p.start<=t).sort((a,b)=>a.end.localeCompare(b.end));
   const tt = S.tasks.filter(x=>x.date===t).sort(byTask);
-  const over = S.tasks.filter(x=>!x.done && x.date<t).sort((a,b)=>a.date.localeCompare(b.date));
+  const over = S.tasks.filter(x=>!x.done && x.date && x.date<t).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));
   const logs = S.logs.filter(l=>l.date===t).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+  const nodue = S.tasks.filter(x=>!x.date && !x.done).sort((a,b)=>a.createdAt-b.createdAt);
   return `${banners()}
   <header class="top"><div class="grow"><div class="sub">오늘</div><h1>${fmtD(t)}</h1></div><button class="icon" data-act="settings" aria-label="설정">${I.gear}</button></header>
   <div class="pad">
     ${periods.length?`<section><h2>진행 중인 기간 업무</h2><div class="list">${periods.map(periodCard).join('')}</div></section>`:''}
     <section><h2>오늘 할 일</h2>${tt.length?`<div class="card">${tt.map(x=>taskRow(x)).join('')}</div>`:empty('오늘 할 일이 없습니다')}</section>
     ${over.length?`<section><h2 class="red">밀린 할 일 ${over.length}</h2><div class="card warnc">${over.map(x=>taskRow(x,{showDate:true})).join('')}</div></section>`:''}
+    ${nodue.length?`<section><details><summary>마감 없는 할 일 ${nodue.length}</summary><div class="card">${nodue.map(x=>taskRow(x)).join('')}</div></details></section>`:''}
     <section><h2>오늘 기록</h2>${logs.length?`<div class="list">${logs.map(l=>logCard(l)).join('')}</div>`:empty(DEV.viewOnly?'이 날 기록이 없습니다':'아직 기록이 없습니다. 아래 + 버튼으로 남겨 보세요.')}</section>
   </div>`;
 }
@@ -360,7 +371,7 @@ function vWeek(){
   const ps = S.periods.filter(p=>p.start<=we && p.end>=ws).sort((a,b)=>a.start.localeCompare(b.start));
   const bars = ps.map(p=>{ const a = Math.max(0,diff(ws,p.start)), b = Math.min(6,diff(ws,p.end)), c = col(p.projectId);
     const L = p.start<ws?0:6, R = p.end>we?0:6;
-    return `<button class="pbar ${p.done?'pdone':''}" style="grid-column:${a+1} / ${b+2};background:${c.solid};border-radius:${L}px ${R}px ${R}px ${L}px" data-act="open-period" data-id="${p.id}">${p.start<ws?'← ':''}${h(p.title)}${p.end>we?' →':''}</button>`; }).join('');
+    return `<button class="pbar ${p.done?'pdone':''}" style="grid-column:${a+1} / ${b+2};background:${c.solid};color:${c.tx};border-radius:${L}px ${R}px ${R}px ${L}px" data-act="open-period" data-id="${p.id}">${p.start<ws?'← ':''}${h(p.title)}${p.end>we?' →':''}</button>`; }).join('');
   let days = '';
   for(let i=0;i<7;i++){
     const d = addD(ws,i), dt = pd(d), tasks = S.tasks.filter(x=>x.date===d).sort(byTask), logs = S.logs.filter(l=>l.date===d), ts = typeSummary(logs);
@@ -408,7 +419,7 @@ function vProjDetail(){
   const p = P(ui.pid), c = COLORS[p.color%8];
   const logsAll = S.logs.filter(l=>l.projectId===p.id);
   const first = [...logsAll.map(l=>l.date), ...S.tasks.filter(x=>x.projectId===p.id).map(x=>x.date), ...S.periods.filter(x=>x.projectId===p.id).map(x=>x.start)].sort()[0];
-  const open = S.tasks.filter(x=>x.projectId===p.id && !x.done).sort((a,b)=>a.date.localeCompare(b.date));
+  const open = S.tasks.filter(x=>x.projectId===p.id && !x.done).sort(byDue);
   const pers = S.periods.filter(x=>x.projectId===p.id).sort((a,b)=>(a.done-b.done) || a.start.localeCompare(b.start));
   return `<header class="top"><button class="icon" data-act="proj-back" aria-label="프로젝트 목록">${I.left}</button><span class="pdot" style="background:${c.solid}"></span><h1 class="grow">${h(p.name)}</h1>${DEV.viewOnly?'':`<button class="btn sm ghost" data-act="edit-proj" data-id="${p.id}">수정</button>`}</header>
   <div class="pad">
@@ -437,7 +448,7 @@ function searchRes(){
   const q = ui.q.trim().toLowerCase();
   if(!q) return empty('기록, 할 일, 기간 업무에서 함께 찾습니다');
   const L = S.logs.filter(l=>(l.body+' '+(l.who||'')+' '+(l.type||'')).toLowerCase().includes(q)).sort(byDateDesc);
-  const T = S.tasks.filter(x=>x.title.toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));
+  const T = S.tasks.filter(x=>x.title.toLowerCase().includes(q)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const Pp = S.periods.filter(x=>(x.title+' '+(x.note||'')).toLowerCase().includes(q));
   if(!L.length && !T.length && !Pp.length) return empty('찾는 내용이 없습니다');
   return `<div class="pad" style="padding:0">
@@ -468,20 +479,20 @@ const SHEETS = {
     <button data-act="new-period"><b>기간 업무</b><span>며칠~몇 주 걸리는 일. 기간과 비고를 적습니다</span></button></div></div>`,
 
   log: sh => { const d = sh.draft, existing = sh.id ? S.tasks.filter(x=>x.logId===sh.id) : [];
-    return head(sh.id?'기록 수정':'새 기록', `<span class="meta">${fmtD(d.date)}${d.time?' '+d.time:''}</span>`) + `<div class="sbody">
+    return head(sh.id?'기록 수정':'새 기록') + `<div class="sbody">
       <div class="fld"><div class="lbl">프로젝트</div>${projPicker(d.projectId)}</div>
+      <div class="fld two"><div><label class="lbl" for="f-date">날짜</label><input id="f-date" type="date" class="field" value="${d.date}"></div><div><label class="lbl" for="f-time">시간 <span style="font-weight:400">(눌러서 바꾸기)</span></label><input id="f-time" type="time" class="field" value="${d.time||''}"></div></div>
       <div class="fld"><label class="lbl" for="f-body">내용</label><textarea id="f-body" class="field big" placeholder="예: 김 팀장 통화 — 시안 B로 결정">${h(d.body)}</textarea>
         <div class="hint">${I.mic}키보드의 마이크 버튼으로 말해도 됩니다</div></div>
       ${d.more ? `
       <div class="fld"><div class="lbl">종류</div><div class="g4">${TYPES.map(t=>`<button class="tchip ${d.type===t?'on':''}" data-act="pick-type" data-v="${t}">${t}</button>`).join('')}</div></div>
       <div class="fld"><label class="lbl" for="f-who">누구와</label><input id="f-who" class="field" value="${h(d.who)}" placeholder="예: 김 팀장"></div>
-      <div class="fld two"><div><label class="lbl" for="f-date">날짜</label><input id="f-date" type="date" class="field" value="${d.date}"></div><div><label class="lbl" for="f-time">시간</label><input id="f-time" type="time" class="field" value="${d.time||''}"></div></div>
       <div class="fld card follow"><div class="lbl dark">${I.sub}이 기록에서 나온 할 일</div>
-        ${existing.map(x=>`<div class="frow"><span class="${x.done?'strike':''}">${h(x.title)}</span><span class="dchip">${fmtS(x.date)}</span></div>`).join('')}
+        ${existing.map(x=>`<div class="frow"><span class="${x.done?'strike':''}">${h(x.title)}</span><span class="dchip">${x.date?fmtS(x.date):'마감 없음'}</span></div>`).join('')}
         ${d.newTasks.map((x,i)=>`<div class="frow edit"><input class="field" data-nt="${i}" data-k="title" value="${h(x.title)}" placeholder="할 일" aria-label="할 일"><input class="field date" type="date" data-nt="${i}" data-k="date" value="${x.date}" aria-label="날짜"></div>`).join('')}
         <button class="link" data-act="add-nt">+ 할 일 추가</button>
         <div class="hint">날짜를 정한 할 일은 그날의 오늘·달력 화면에 나타납니다.</div></div>`
-      : `<button class="morebtn" data-act="more">${I.plus}<b>더 적기</b><span>종류 · 누구와 · 날짜 · 후속 할 일 (선택)</span></button>`}
+      : `<button class="morebtn" data-act="more">${I.plus}<b>더 적기</b><span>종류 · 누구와 · 후속 할 일 (선택)</span></button>`}
       ${sh.id?`<button class="btn danger full" data-act="del-log">이 기록 삭제</button>`:''}
     </div><div class="sfoot"><button class="btn full" data-act="save-log">저장</button></div>`; },
 
@@ -496,7 +507,11 @@ const SHEETS = {
     return head(sh.id?'할 일 수정':'새 할 일') + `<div class="sbody">
       <div class="fld"><div class="lbl">프로젝트</div>${projPicker(d.projectId)}</div>
       <div class="fld"><label class="lbl" for="f-title">할 일</label><input id="f-title" class="field" value="${h(d.title)}" placeholder="예: 수정 견적서 보내기"></div>
-      <div class="fld"><label class="lbl" for="f-date">날짜</label><input id="f-date" type="date" class="field" value="${d.date}"></div>
+      <div class="fld"><div class="lbl">마감</div>
+        <div class="g3">${[['day','그날 안에'],['time','시간까지'],['none','마감 없음']].map(([k,t])=>`<button class="tchip ${d.due===k?'on':''}" data-act="pick-due" data-v="${k}">${t}</button>`).join('')}</div></div>
+      ${d.due!=='none'?`<div class="fld two"><div><label class="lbl" for="f-date">날짜</label><input id="f-date" type="date" class="field" value="${d.date}"></div>
+        ${d.due==='time'?`<div><label class="lbl" for="f-ttime">시간</label><input id="f-ttime" type="time" class="field" value="${d.time||''}"></div>`:''}</div>
+      ${d.due==='time'?`<div class="chips"><button class="fchip ${d.tmode!=='at'?'on':''}" data-act="pick-tmode" data-v="by">이 시간까지 끝내기</button><button class="fchip ${d.tmode==='at'?'on':''}" data-act="pick-tmode" data-v="at">이 시각에 하기 (약속 등)</button></div>`:''}`:''}
       ${pers.length?`<div class="fld"><label class="lbl" for="f-per">기간 업무에 속함 (선택)</label><select id="f-per" class="field"><option value="">없음</option>${pers.map(p=>`<option value="${p.id}" ${d.periodId===p.id?'selected':''}>${h(p.title)}</option>`).join('')}</select></div>`:''}
       ${src?`<button class="card lcard" data-act="edit-log" data-id="${src.id}"><span class="lhead"><b>나온 기록</b><span>${fmtSW(src.date)} ${h(src.type||'')}</span></span><span class="lbody">${h(src.body)}</span></button>`:''}
       ${sh.id?`<button class="btn danger full" data-act="del-task">이 할 일 삭제</button>`:''}
@@ -513,7 +528,7 @@ const SHEETS = {
 
   pview: sh => { const p = S.periods.find(x=>x.id===sh.id); if(!p) return head('기간 업무') + `<div class="sbody">${empty('삭제된 업무입니다')}</div>`;
     const t = today(), total = diff(p.start,p.end)+1, el = Math.min(total, Math.max(0, diff(p.start,t)+1)), c = col(p.projectId);
-    const subs = S.tasks.filter(x=>x.periodId===p.id).sort((a,b)=>a.date.localeCompare(b.date));
+    const subs = S.tasks.filter(x=>x.periodId===p.id).sort(byDue);
     const logs = S.logs.filter(l=>l.projectId===p.projectId && l.date>=p.start && l.date<=p.end).sort(byDateDesc);
     return head('기간 업무', DEV.viewOnly?'':`<button class="btn sm ghost" data-act="edit-period" data-id="${p.id}">수정</button>`) + `<div class="sbody">
       <div class="phead"><div class="meta">${chip(p.projectId)}</div><h2 class="big">${h(p.title)}</h2>
@@ -532,23 +547,29 @@ const SHEETS = {
   projedit: sh => { const d = sh.draft;
     return head(sh.id?'프로젝트 수정':'새 프로젝트') + `<div class="sbody">
       <div class="fld"><label class="lbl" for="f-name">이름</label><input id="f-name" class="field" value="${h(d.name)}" placeholder="예: 홈페이지 개편"></div>
-      <div class="fld"><div class="lbl">색</div><div class="chips">${COLORS.map((c,i)=>`<button class="swatch ${d.color===i?'on':''}" style="background:${c.solid}" data-act="pick-color" data-v="${i}" aria-label="색 ${i+1}"></button>`).join('')}</div></div>
+      <div class="fld"><div class="lbl">색</div><div class="chips">${COLORS.map((c,i)=>`<button class="swatch ${d.color===i?'on':''}" style="background:${c.solid}" data-act="pick-color" data-v="${i}" aria-label="${c.name}"></button>`).join('')}</div></div>
       ${sh.id?`<div class="card sect"><h3>${d.archived?'완료한 프로젝트':'프로젝트 완료'}</h3><p>${d.archived?'다시 진행 중으로 돌리면 기록 쓰기에서 다시 고를 수 있습니다.':'끝난 프로젝트는 완료 처리하면 목록 아래로 옮겨지고, 기록은 그대로 남습니다.'}</p><button class="btn ghost full" data-act="proj-archive">${d.archived?'다시 진행 중으로':'완료 처리'}</button></div>
-      <button class="btn danger full" data-act="del-proj">프로젝트 삭제</button>`:''}
+      ${(()=>{ const c = projCounts(sh.id), others = S.projects.filter(p=>p.id!==sh.id);
+        return (c.total && others.length ? `<div class="card sect"><h3>다른 프로젝트로 옮기기</h3><p>이 프로젝트를 잘못 만들었다면, 안에 있는 ${c.text}을(를) 모두 다른 프로젝트로 옮기고 이 프로젝트는 없앱니다.</p>
+          <select id="f-move" class="field" aria-label="옮길 프로젝트"><option value="">옮길 프로젝트 고르기</option>${others.map(p=>`<option value="${p.id}">${h(p.name)}</option>`).join('')}</select>
+          <button class="btn ghost full" data-act="move-proj">옮기고 이 프로젝트 없애기</button></div>` : '')
+        + `<button class="btn danger full" data-act="del-proj">${c.total ? '프로젝트 삭제 (안의 내용도 함께)' : '프로젝트 삭제'}</button>`; })()}`:''}
     </div><div class="sfoot"><button class="btn full" data-act="save-proj">저장</button></div>`; },
 
   settings: () => { const lb = S.settings.lastBackup;
     return head('설정') + `<div class="sbody">
       ${DEV.viewOnly?`<div class="card sect"><h3>보기 전용 기기</h3><p>이 기기는 다른 기기의 백업을 보기만 합니다. 해제하면 여기서도 쓸 수 있지만, 그때부터 폰의 기록과 서로 달라집니다.</p><button class="btn ghost full" data-act="view-off">보기 전용 해제</button></div>`:''}
       ${DEV.viewOnly?'':`<div class="card sect"><h3>백업</h3><p>${lb?'마지막 백업: '+new Date(lb).toLocaleString('ko-KR'):'아직 백업한 적이 없습니다.'}</p>
-        <p>앱을 업데이트하기 전, 폰을 바꾸기 전, 탭이나 컴퓨터로 옮겨 볼 때 백업 파일을 만드세요. 다운로드 폴더에 저장됩니다.</p>
-        <button class="btn full" data-act="export">백업 파일 내보내기</button></div>`}
+        <p>앱을 업데이트하기 전, 폰을 바꾸기 전, 탭이나 컴퓨터로 옮겨 볼 때 백업하세요.</p>
+        <button class="btn full" data-act="share-backup">백업 보내기 (카카오톡 · 퀵 쉐어 등)</button>
+        <p>공유 창에서 '나와의 채팅'이나 퀵 쉐어, 구글 드라이브를 고르면 됩니다.</p>
+        <button class="btn ghost full" data-act="export">폰의 다운로드 폴더에 저장</button></div>`}
       <div class="card sect"><h3>백업 불러오기</h3>
         <p><b>탭이나 컴퓨터에서 보기만</b> 할 때: 폰에서 보낸 백업 파일을 아래 버튼으로 불러오세요. 쓰기 기능이 잠긴 채로 열립니다.</p>
         <button class="btn ghost full" data-act="import-view">보기 전용으로 불러오기</button>
         <p><b>이 기기를 기록용으로 복원</b>할 때(폰을 바꿨을 때 등): 지금 이 기기의 내용이 백업 파일 내용으로 <b>바뀝니다.</b></p>
         <button class="btn ghost full" data-act="import-restore">기록용으로 복원</button>
-        <input type="file" id="file" accept=".json,application/json" class="hidden"></div>
+        <input type="file" id="file" accept=".txt,.json,text/plain,application/json" class="hidden"></div>
       <div class="card sect"><h3>앱 정보</h3><p>작업일지 ${APP_VERSION} · 프로젝트 ${S.projects.length} · 기록 ${S.logs.length} · 할 일 ${S.tasks.length} · 기간 업무 ${S.periods.length}</p><p>모든 내용은 이 기기 안에만 저장됩니다.</p></div>
     </div>`; },
 };
@@ -565,7 +586,7 @@ function collect(){
   const set = (k,id) => { const x = v(id); if(x !== undefined) d[k] = x; };
   if(sh.type==='log'){ set('body','f-body'); set('who','f-who'); set('time','f-time'); const dt = v('f-date'); if(dt) d.date = dt;
     document.querySelectorAll('[data-nt]').forEach(e=>{ const r = d.newTasks[+e.dataset.nt]; if(r) r[e.dataset.k] = e.value; }); }
-  if(sh.type==='task'){ set('title','f-title'); const dt = v('f-date'); if(dt) d.date = dt; const pp = v('f-per'); if(pp !== undefined) d.periodId = pp || null; }
+  if(sh.type==='task'){ set('title','f-title'); set('time','f-ttime'); const dt = v('f-date'); if(dt) d.date = dt; const pp = v('f-per'); if(pp !== undefined) d.periodId = pp || null; }
   if(sh.type==='period'){ set('title','f-title'); set('note','f-note'); const a = v('f-start'), b = v('f-end'); if(a) d.start = a; if(b) d.end = b; }
   if(sh.type==='projedit'){ set('name','f-name'); }
 }
@@ -583,7 +604,7 @@ function closeAll(){ const n = ui.stack.length + (ui.sheet?1:0); ui.sheet = null
 function refresh(){ collect(); renderMain(); if(ui.sheet) renderSheet(); }
 
 /* ===== 동작 ===== */
-const WRITE = new Set(['toggle','fab','new-log','new-task','new-period','new-subtask','new-proj','save-log','save-task','save-period','save-proj','del-log','del-task','del-period','del-proj','period-done','edit-period','edit-proj','quick-proj','export']);
+const WRITE = new Set(['toggle','fab','new-log','new-task','new-period','new-subtask','new-proj','save-log','save-task','save-period','save-proj','del-log','del-task','del-period','del-proj','move-proj','period-done','edit-period','edit-proj','quick-proj','export','share-backup']);
 let importMode = null;
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]'); if(!el) return;
@@ -606,6 +627,8 @@ document.addEventListener('click', async e => {
       const linked = S.tasks.some(x=>x.logId===id);
       openSheet({ type:'log', id, draft:{ projectId:l.projectId, date:l.date, time:l.time||'', type:l.type||'', who:l.who||'', body:l.body, more: !!(l.type||l.who||linked), newTasks:[] } }); break; }
     case 'more': collect(); d.more = true; d.newTasks = d.newTasks || []; renderSheet(); break;
+    case 'pick-due': collect(); d.due = el.dataset.v; renderSheet(); break;
+    case 'pick-tmode': collect(); d.tmode = el.dataset.v; renderSheet(); break;
     case 'pick-type': collect(); d.type = d.type===el.dataset.v ? '' : el.dataset.v; renderSheet(); break;
     case 'pick-proj': collect(); d.projectId = id; if(sh.type==='task') d.periodId = null; renderSheet(); break;
     case 'quick-proj': { collect(); const name = (prompt('새 프로젝트 이름') || '').trim(); if(!name) return;
@@ -623,14 +646,16 @@ document.addEventListener('click', async e => {
     case 'del-log': if(!confirm('이 기록을 삭제할까요?\n여기서 나온 할 일은 남겨 둡니다.')) return;
       S.logs = S.logs.filter(x=>x.id!==sh.id); S.tasks.forEach(x=>{ if(x.logId===sh.id) x.logId = null; }); await save(); closeSheet(); toast('삭제했습니다'); break;
 
-    case 'new-task': openSheet({ type:'task', draft:{ projectId:defaultProject(), title:'', date:el.dataset.d || today(), periodId:null } }, sh && sh.type==='choose'); setTimeout(()=>{ const f = $('#f-title'); if(f) f.focus(); }, 50); break;
+    case 'new-task': openSheet({ type:'task', draft:{ projectId:defaultProject(), title:'', date:el.dataset.d || today(), time:'', due:'day', tmode:'by', periodId:null } }, sh && sh.type==='choose'); setTimeout(()=>{ const f = $('#f-title'); if(f) f.focus(); }, 50); break;
     case 'new-subtask': { const p = S.periods.find(x=>x.id===id); const t = today();
-      openSheet({ type:'task', draft:{ projectId:p.projectId, title:'', date: t<p.start ? p.start : t>p.end ? p.end : t, periodId:p.id } }); break; }
+      openSheet({ type:'task', draft:{ projectId:p.projectId, title:'', date: t<p.start ? p.start : t>p.end ? p.end : t, time:'', due:'day', tmode:'by', periodId:p.id } }); break; }
     case 'edit-task': { if(DEV.viewOnly) return; const x = S.tasks.find(t=>t.id===id); if(!x) return;
-      openSheet({ type:'task', id, draft:{ projectId:x.projectId, title:x.title, date:x.date, periodId:x.periodId||null } }); break; }
+      openSheet({ type:'task', id, draft:{ projectId:x.projectId, title:x.title, date:x.date||today(), time:x.time||'', due: !x.date?'none':x.time?'time':'day', tmode:x.tmode||'by', periodId:x.periodId||null } }); break; }
     case 'save-task': { collect(); if(!d.projectId) return toast('프로젝트를 골라 주세요'); if(!d.title.trim()) return toast('할 일을 적어 주세요');
-      if(sh.id){ Object.assign(S.tasks.find(x=>x.id===sh.id), { projectId:d.projectId, title:d.title.trim(), date:d.date, periodId:d.periodId||null }); }
-      else S.tasks.push({ id:uid(), projectId:d.projectId, title:d.title.trim(), date:d.date, done:false, doneAt:null, logId:null, periodId:d.periodId||null, createdAt:Date.now() });
+      if(d.due==='time' && !d.time) return toast('시간을 정해 주세요');
+      const due = { date: d.due==='none' ? null : d.date, time: d.due==='time' ? d.time : '', tmode: d.due==='time' ? (d.tmode||'by') : '' };
+      if(sh.id){ Object.assign(S.tasks.find(x=>x.id===sh.id), { projectId:d.projectId, title:d.title.trim(), ...due, periodId:d.periodId||null }); }
+      else S.tasks.push({ id:uid(), projectId:d.projectId, title:d.title.trim(), ...due, done:false, doneAt:null, logId:null, periodId:d.periodId||null, createdAt:Date.now() });
       S.settings.lastProjectId = d.projectId; await save(); closeSheet(); toast('저장했습니다'); break; }
     case 'del-task': if(!confirm('이 할 일을 삭제할까요?')) return; S.tasks = S.tasks.filter(x=>x.id!==sh.id); await save(); closeSheet(); break;
 
@@ -667,13 +692,25 @@ document.addEventListener('click', async e => {
       if(sh.id) Object.assign(P(sh.id), { name:d.name.trim(), color:d.color, archived:d.archived });
       else S.projects.push({ id:uid(), name:d.name.trim(), color:d.color, archived:false, createdAt:Date.now() });
       await save(); closeSheet(); break; }
-    case 'del-proj': { const pid = sh.id; const used = S.logs.some(x=>x.projectId===pid) || S.tasks.some(x=>x.projectId===pid) || S.periods.some(x=>x.projectId===pid);
-      if(used){ alert('기록이나 할 일이 있는 프로젝트는 삭제할 수 없습니다.\n대신 "완료 처리"를 하면 목록 아래로 옮겨지고 기록은 남습니다.'); return; }
-      if(!confirm('이 프로젝트를 삭제할까요?')) return; S.projects = S.projects.filter(p=>p.id!==pid); await save(); ui.pid = null; closeSheet(); break; }
+    case 'move-proj': { collect(); const pid = sh.id, to = (document.getElementById('f-move')||{}).value; if(!to) return toast('옮길 프로젝트를 고르세요');
+      const c = projCounts(pid);
+      if(!confirm(`"${P(pid).name}"의 ${c.text}을(를) 모두 "${P(to).name}"(으)로 옮기고,\n"${P(pid).name}" 프로젝트는 없앱니다. 계속할까요?`)) return;
+      S.logs.forEach(x=>{ if(x.projectId===pid) x.projectId = to; }); S.tasks.forEach(x=>{ if(x.projectId===pid) x.projectId = to; }); S.periods.forEach(x=>{ if(x.projectId===pid) x.projectId = to; });
+      S.projects = S.projects.filter(p=>p.id!==pid); if(S.settings.lastProjectId===pid) S.settings.lastProjectId = to;
+      await save(); ui.pid = (ui.pid===pid) ? to : ui.pid; closeSheet(); toast('옮겼습니다'); break; }
+    case 'del-proj': { const pid = sh.id, c = projCounts(pid);
+      if(c.total){
+        if(!confirm(`"${P(pid).name}" 프로젝트를 삭제하면 안에 있는 ${c.text}도 모두 함께 삭제됩니다.\n되돌릴 수 없습니다. 계속할까요?`)) return;
+        if(!confirm('정말 삭제할까요? 내용을 살리려면 취소하고 "다른 프로젝트로 옮기기"를 쓰세요.')) return;
+        S.logs = S.logs.filter(x=>x.projectId!==pid); S.tasks = S.tasks.filter(x=>x.projectId!==pid); S.periods = S.periods.filter(x=>x.projectId!==pid);
+      } else if(!confirm('이 프로젝트를 삭제할까요?')) return;
+      S.projects = S.projects.filter(p=>p.id!==pid); if(S.settings.lastProjectId===pid) S.settings.lastProjectId = null;
+      await save(); ui.pid = null; closeSheet(); toast('삭제했습니다'); break; }
     case 'copy-proj': { const txt = projectReport(P(id)); try{ await navigator.clipboard.writeText(txt); toast('복사했습니다. 메모나 메일에 붙여 넣으세요'); }
       catch(err){ const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('복사했습니다'); } break; }
 
     case 'export': await exportBackup(); break;
+    case 'share-backup': await shareBackup(); break;
     case 'import-view': case 'import-restore': importMode = a==='import-view' ? 'view' : 'restore'; $('#file').click(); break;
     case 'view-off': if(!confirm('보기 전용을 해제할까요?\n이 기기에서 쓴 기록은 폰에 자동으로 옮겨지지 않습니다.')) return; DEV.viewOnly = false; await saveDev(); closeAll(); renderMain(); break;
   }
@@ -686,22 +723,38 @@ document.addEventListener('change', async e => { if(e.target.id==='file') await 
 
 function projectReport(p){
   const logs = S.logs.filter(l=>l.projectId===p.id).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));
-  const open = S.tasks.filter(x=>x.projectId===p.id && !x.done).sort((a,b)=>a.date.localeCompare(b.date));
+  const open = S.tasks.filter(x=>x.projectId===p.id && !x.done).sort(byDue);
   const pers = S.periods.filter(x=>x.projectId===p.id);
   let t = `[${p.name}] 작업 기록 (${today()} 기준)\n`;
   if(pers.length){ t += `\n■ 기간 업무\n`; pers.forEach(x=>{ t += `- ${x.title} (${fmtS(x.start)}~${fmtS(x.end)}, ${dday(x)})\n`; if(x.note) t += x.note.split('\n').map(s=>'    '+s).join('\n') + '\n'; }); }
-  if(open.length){ t += `\n■ 남은 할 일\n`; open.forEach(x=>{ t += `- ${x.title} (${fmtSW(x.date)})\n`; }); }
+  if(open.length){ t += `\n■ 남은 할 일\n`; open.forEach(x=>{ t += `- ${x.title} (${dueText(x)})\n`; }); }
   t += `\n■ 기록 ${logs.length}건\n`;
   logs.forEach(l=>{ t += `\n${fmtSW(l.date)}${l.time?' '+l.time:''}${l.type?' · '+l.type:''}${l.who?' · '+l.who:''}\n${l.body}\n`;
-    S.tasks.filter(x=>x.logId===l.id).forEach(x=>{ t += `  → 할 일: ${x.title} (${fmtS(x.date)}, ${x.done?'완료':'진행 중'})\n`; }); });
+    S.tasks.filter(x=>x.logId===l.id).forEach(x=>{ t += `  → 할 일: ${x.title} (${dueText(x)}, ${x.done?'완료':'진행 중'})\n`; }); });
   return t;
 }
-async function exportBackup(){
+// 백업 파일은 .txt로 만듭니다. 폰이 '지원하지 않는 형식'이라며 열지 못하는 문제를 피하기 위해서입니다.
+function backupFile(){
   const data = { app:'worklog', schema:SCHEMA, version:APP_VERSION, exportedAt:Date.now(), state:S };
-  const blob = new Blob([JSON.stringify(data)], { type:'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `작업일지백업_${today()}.json`;
+  const n = new Date(), name = `작업일지백업_${today()}_${pad(n.getHours())}${pad(n.getMinutes())}.txt`;
+  return { name, text: JSON.stringify(data) };
+}
+async function shareBackup(){
+  const b = backupFile();
+  let file = null; try{ file = new File([b.text], b.name, { type:'text/plain' }); }catch(e){}
+  if(file && navigator.canShare && navigator.canShare({ files:[file] })){
+    try{ await navigator.share({ files:[file], title:'작업일지 백업' }); S.settings.lastBackup = Date.now(); await save(); refresh(); toast('백업을 보냈습니다'); }
+    catch(e){ if(e.name !== 'AbortError') { toast('공유가 안 되어 다운로드 폴더에 저장합니다'); await exportBackup(); } }
+    return;
+  }
+  toast('이 브라우저는 바로 보내기를 지원하지 않아 다운로드 폴더에 저장합니다'); await exportBackup();
+}
+async function exportBackup(){
+  const b = backupFile();
+  const blob = new Blob([b.text], { type:'text/plain' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = b.name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
-  S.settings.lastBackup = Date.now(); await save(); refresh(); toast('다운로드 폴더에 저장했습니다');
+  S.settings.lastBackup = Date.now(); await save(); refresh(); toast('다운로드 폴더에 저장했습니다 (내 파일 → 다운로드)');
 }
 async function importBackup(input){
   const f = input.files[0]; input.value = ''; if(!f) return;
