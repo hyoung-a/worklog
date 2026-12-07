@@ -198,7 +198,7 @@ textarea.note{min-height:120px}
 
 <script>
 'use strict';
-const APP_VERSION = '1.3.5';
+const APP_VERSION = '2.0.0';
 const SCHEMA = 1;
 
 /* ===== 아이콘 ===== */
@@ -284,7 +284,7 @@ async function migrate(s){
   s.settings = s.settings || {};
   return s;
 }
-const save = () => dbSet('state', S);
+async function save(){ await dbSet('state', S); syncPush(); }
 const saveDev = () => dbSet('device', DEV);
 const P = id => S.projects.find(p=>p.id===id);
 const col = id => COLORS[((P(id)||{color:7}).color) % COLORS.length];
@@ -595,6 +595,7 @@ const SHEETS = {
 
   settings: () => { const lb = S.settings.lastBackup;
     return head('설정') + `<div class="sbody">
+      <div class="card sect"><h3>폰 · 컴퓨터 같이 쓰기</h3>${syncBox()}</div>
       ${DEV.viewOnly?`<div class="card sect"><h3>보기 전용 기기</h3><p>이 기기는 다른 기기의 백업을 보기만 합니다. 해제하면 여기서도 쓸 수 있지만, 그때부터 폰의 기록과 서로 달라집니다.</p><button class="btn ghost full" data-act="view-off">보기 전용 해제</button></div>`:''}
       ${DEV.viewOnly?'':`<div class="card sect"><h3>백업</h3><p>${lb?'마지막 백업: '+new Date(lb).toLocaleString('ko-KR'):'아직 백업한 적이 없습니다.'}</p>
         <p>앱을 업데이트하기 전, 폰을 바꾸기 전, 탭이나 컴퓨터로 옮겨 볼 때 백업하세요.</p>
@@ -762,7 +763,11 @@ document.addEventListener('click', async e => {
 
     case 'export': await exportBackup(); break;
     case 'share-backup': await shareBackup(); break;
-    case 'import-view': case 'import-restore': importMode = a==='import-view' ? 'view' : 'restore'; $('#file').click(); break;
+    case 'sync-in': try{ await FB.signIn(); }catch(e){ if(e && e.code!=='auth/popup-closed-by-user' && e.code!=='auth/cancelled-popup-request') alert('로그인하지 못했습니다: ' + (e.code||e.message)); } break;
+    case 'sync-out': { if(!confirm('로그아웃할까요?')) return; const wipe = confirm('이 기기에 남아 있는 기록도 지울까요?\n(구글 계정 쪽 기록은 그대로 남습니다)\n\n이 기기를 다른 사람도 쓴다면 [확인]을 누르세요.');
+      stopSync(); await FB.signOut(); if(wipe){ S = emptyState(); await dbSet('state', S); } closeAll(); renderMain(); toast('로그아웃했습니다'); break; }
+    case 'import-view': if(SYNC.user){ alert('로그인해서 동기화 중인 기기는 보기 전용이 필요 없습니다. 기록이 자동으로 맞춰집니다.'); return; } // fallthrough
+    case 'import-restore': importMode = a==='import-view' ? 'view' : 'restore'; $('#file').click(); break;
     case 'view-off': if(!confirm('보기 전용을 해제할까요?\n이 기기에서 쓴 기록은 폰에 자동으로 옮겨지지 않습니다.')) return; DEV.viewOnly = false; await saveDev(); closeAll(); renderMain(); break;
   }
 });
@@ -847,6 +852,89 @@ async function endDrag(){ if(!drag) return; const d = drag; drag = null; d.row.c
   await save(); toast('순서를 바꿨습니다'); }
 document.addEventListener('pointerup', endDrag); document.addEventListener('pointercancel', endDrag);
 
+/* ===== 폰·컴퓨터 동기화 (구글 Firebase) =====
+   기록은 지금처럼 이 기기에 먼저 저장되고, 로그인돼 있으면 구글 계정의 저장소와 자동으로 맞춰집니다. */
+window.FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD2dXWT1xfs12xWO_LpoRUdIO8FUJ5HV08",
+  authDomain: "worklog-50793.firebaseapp.com",
+  projectId: "worklog-50793",
+  storageBucket: "worklog-50793.firebasestorage.app",
+  messagingSenderId: "476005197011",
+  appId: "1:476005197011:web:171ced43d9196c83ff2026"
+};
+const SYNC = { user:null, unsub:null, last:{}, starting:false };
+const KINDS = [['project','projects'],['log','logs'],['task','tasks'],['period','periods']];
+const clean = o => JSON.parse(JSON.stringify(o));
+const stableStr = o => JSON.stringify(o, Object.keys(o).sort());
+function localItems(){ const m = {}; for(const [k,arr] of KINDS) for(const x of S[arr]) m[x.id] = clean({ ...x, _k:k }); return m; }
+function fromRemote(r){ const it = { ...r.data }; delete it._u; delete it._del; it.id = r.id; return it; }   // _k 포함
+function syncPush(){
+  if(!SYNC.user || !window.FB || SYNC.starting) return;
+  const cur = localItems(), ops = [], now = Date.now();
+  for(const id in cur){ const st = stableStr(cur[id]); if(SYNC.last[id] !== st){ ops.push({ id, data:{ ...cur[id], _u:now, _del:false } }); SYNC.last[id] = st; } }
+  for(const id in SYNC.last) if(!cur[id]){ ops.push({ id, data:{ _del:true, _u:now } }); delete SYNC.last[id]; }
+  if(ops.length) FB.writeMany(SYNC.user.uid, ops).catch(e=>console.warn('동기화 쓰기 실패', e));
+}
+function applyRemote(changes){
+  let touched = false;
+  for(const c of changes){
+    const d = c.data || {};
+    if(c.type==='removed' || d._del){
+      for(const [,arr] of KINDS){ const i = S[arr].findIndex(x=>x.id===c.id); if(i>=0){ S[arr].splice(i,1); touched = true; } }
+      delete SYNC.last[c.id]; continue;
+    }
+    const pair = KINDS.find(k=>k[0]===d._k); if(!pair) continue;
+    const full = fromRemote(c); const st = stableStr(full);
+    if(SYNC.last[c.id] === st) continue;
+    const item = { ...full }; delete item._k;
+    const arr = S[pair[1]], i = arr.findIndex(x=>x.id===c.id);
+    if(i>=0) arr[i] = item; else arr.push(item);
+    SYNC.last[c.id] = st; touched = true;
+  }
+  if(touched){ dbSet('state', S); refresh(); }
+}
+async function startSync(user){
+  if(SYNC.user || SYNC.starting) return;
+  SYNC.starting = true;
+  try{
+    if(DEV.viewOnly){ DEV.viewOnly = false; await saveDev(); S = emptyState(); }
+    const remote = await FB.getAll(user.uid);
+    const dead = new Set(remote.filter(r=>r.data._del).map(r=>r.id));
+    const live = remote.filter(r=>!r.data._del && KINDS.some(k=>k[0]===r.data._k));
+    for(const [,arr] of KINDS) S[arr] = S[arr].filter(x=>!dead.has(x.id));
+    SYNC.last = {};
+    if(live.length){
+      const R = { projects:[], logs:[], tasks:[], periods:[] };
+      for(const r of live){ const full = fromRemote(r); SYNC.last[r.id] = stableStr(full); const it = { ...full }; delete it._k; R[KINDS.find(k=>k[0]===r.data._k)[1]].push(it); }
+      const fresh = !S.logs.length && !S.tasks.length && !S.periods.length;
+      if(fresh){ for(const [,arr] of KINDS) S[arr] = R[arr]; }
+      else {
+        const remap = {};   // 이름이 같은 프로젝트는 하나로 합침 (예: 두 기기의 '개인')
+        for(const lp of S.projects){ const rp = R.projects.find(p=>p.name===lp.name && p.id!==lp.id); if(rp) remap[lp.id] = rp.id; }
+        S.projects = S.projects.filter(p=>!remap[p.id]);
+        for(const arr of ['logs','tasks','periods']) S[arr].forEach(x=>{ if(remap[x.projectId]) x.projectId = remap[x.projectId]; });
+        if(remap[S.settings.lastProjectId]) S.settings.lastProjectId = remap[S.settings.lastProjectId];
+        for(const [,arr] of KINDS){ const ids = new Set(R[arr].map(x=>x.id)); S[arr] = [ ...R[arr], ...S[arr].filter(x=>!ids.has(x.id)) ]; }
+      }
+    }
+    if(!S.projects.length) S.projects.push({ id:uid(), name:'개인', color:7, archived:false, createdAt:Date.now() });
+    SYNC.user = user; SYNC.starting = false;
+    await dbSet('state', S); syncPush();
+    SYNC.unsub = FB.listen(user.uid, applyRemote);
+    refresh();
+  }catch(e){ SYNC.starting = false; SYNC.user = null; console.warn('동기화 시작 실패', e); toast('동기화를 시작하지 못했습니다. 인터넷 연결을 확인하세요'); }
+}
+function stopSync(){ if(SYNC.unsub) SYNC.unsub(); SYNC.unsub = null; SYNC.user = null; SYNC.last = {}; }
+function syncBox(){
+  if(!window.FB) return window.FB_ERROR ? '<p>지금은 인터넷에 연결되지 않아 동기화를 쓸 수 없습니다. 기록은 이 기기에 저장됩니다.</p>' : '<p>불러오는 중…</p>';
+  if(SYNC.user) return `<p><b>${h(SYNC.user.email||'')}</b> 계정으로 로그인되어 있습니다. 같은 계정으로 로그인한 폰·컴퓨터·탭에서 같은 기록이 자동으로 보입니다.</p><button class="btn ghost full" data-act="sync-out">로그아웃</button>`;
+  return `<p>구글 계정으로 로그인하면 폰과 컴퓨터, 탭에서 같은 기록을 쓰고 볼 수 있습니다. 지금 이 기기의 기록도 그대로 옮겨집니다.</p><button class="btn full" data-act="sync-in">구글 계정으로 로그인</button>`;
+}
+function hookFB(){
+  if(!window.FB) { if(ui.sheet && ui.sheet.type==='settings') renderSheet(); return; }
+  FB.onAuth(u=>{ if(u && !SYNC.user) startSync(u); else if(!u && SYNC.user){ stopSync(); refresh(); } else if(ui.sheet && ui.sheet.type==='settings') renderSheet(); });
+}
+
 /* ===== 시작 ===== */
 async function boot(){
   $('#fab').innerHTML = I.plus + '쓰기';
@@ -862,9 +950,33 @@ async function boot(){
   }
   if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
   renderMain();
+  if(window.FB || window.FB_ERROR) hookFB(); else window.addEventListener('fb-ready', hookFB, { once:true });
 }
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
+</script>
+<script type="module">
+// 구글 Firebase 연결: 로그인(구글 계정)과 기록 저장소(Firestore)
+const B = 'https://www.gstatic.com/firebasejs/12.19.0/';
+try{
+  const [{ initializeApp }, A, F] = await Promise.all([ import(B+'firebase-app.js'), import(B+'firebase-auth.js'), import(B+'firebase-firestore.js') ]);
+  const app = initializeApp(window.FIREBASE_CONFIG);
+  const auth = A.getAuth(app);
+  let db; try{ db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); }catch(e){ db = F.getFirestore(app); }
+  const col = uid => F.collection(db, 'users', uid, 'items');
+  window.FB = {
+    onAuth: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid:u.uid, email:u.email } : null)),
+    signIn: async () => { const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt:'select_account' });
+      try{ await A.signInWithPopup(auth, p); }
+      catch(e){ if(['auth/popup-blocked','auth/operation-not-supported-in-this-environment','auth/web-storage-unsupported'].includes(e.code)) await A.signInWithRedirect(auth, p); else throw e; } },
+    signOut: () => A.signOut(auth),
+    getAll: async uid => (await F.getDocs(col(uid))).docs.map(d => ({ id:d.id, data:d.data() })),
+    listen: (uid, cb) => F.onSnapshot(col(uid), snap => cb(snap.docChanges().filter(c => !c.doc.metadata.hasPendingWrites).map(c => ({ id:c.doc.id, type:c.type, data:c.doc.data() })))),
+    writeMany: async (uid, ops) => { for(let i=0;i<ops.length;i+=400){ const b = F.writeBatch(db); ops.slice(i,i+400).forEach(o => b.set(F.doc(db,'users',uid,'items',o.id), o.data)); await b.commit(); } },
+  };
+  A.getRedirectResult(auth).catch(()=>{});
+}catch(e){ console.warn('Firebase를 불러오지 못했습니다', e); window.FB_ERROR = String(e); }
+window.dispatchEvent(new Event('fb-ready'));
 </script>
 </body>
 </html>
