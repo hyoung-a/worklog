@@ -58,7 +58,7 @@ h2 .meta{font-weight:400;display:inline}
 .lbody.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;width:100%}
 .lbody .more{color:var(--sub)}
 .lcard .link2{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--acc);font-weight:500}
-/* 기간 업무 카드 */
+/* 기간 할 일 카드 */
 .pcard{display:flex;flex-direction:column;gap:6px;padding:12px 14px;width:100%}
 .prow{display:flex;align-items:center;gap:8px;width:100%}
 .dd{margin-left:auto;font-size:13px;font-weight:700}
@@ -106,6 +106,8 @@ h2 .meta{font-weight:400;display:inline}
 .dots i{width:7px;height:7px;border-radius:4px;display:block}
 @media(min-width:600px){.mc{height:84px}}
 /* 프로젝트 */
+.prow-d{display:flex;align-items:stretch;gap:4px}.prow-d.dragging{opacity:.85}.prow-d.dragging .projc{box-shadow:0 8px 20px rgba(31,35,40,.18);border-color:var(--acc)}
+.handle{width:36px;flex:none;display:flex;align-items:center;justify-content:center;color:#9AA0A8;touch-action:none;cursor:grab}
 .projc{display:flex;align-items:center;gap:12px;padding:14px;width:100%}
 .pdot{width:12px;height:12px;border-radius:6px;flex:none}
 .pc-main{flex:1;display:flex;flex-direction:column;gap:3px}
@@ -190,7 +192,7 @@ textarea.note{min-height:120px}
 
 <script>
 'use strict';
-const APP_VERSION = '1.2.3';
+const APP_VERSION = '1.3.2';
 const SCHEMA = 1;
 
 /* ===== 아이콘 ===== */
@@ -210,6 +212,7 @@ const I = {
   navToday: sv('<path d="M4 4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 7h8M8 11h8M8 15h5"/>', 22),
   navCal: sv('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>', 22),
   navProj: sv('<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>', 22),
+  grip: sv('<circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/>', 22),
   navSearch: sv('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', 22),
 };
 const COLORS = [
@@ -279,11 +282,13 @@ const save = () => dbSet('state', S);
 const saveDev = () => dbSet('device', DEV);
 const P = id => S.projects.find(p=>p.id===id);
 const col = id => COLORS[((P(id)||{color:7}).color) % COLORS.length];
-const activeProjects = () => S.projects.filter(p=>!p.archived);
+const porder = (a,b) => ((a.order ?? a.createdAt) - (b.order ?? b.createdAt));
+const activeProjects = () => S.projects.filter(p=>!p.archived).sort(porder);
+const nextOrder = () => S.projects.reduce((m,p)=>Math.max(m, p.order ?? 0), 0) + 1;
 function chip(pid){ const p = P(pid); if(!p) return ''; const c = col(pid); return `<span class="chip" style="background:${c.bg};color:${c.fg}">${h(p.name)}</span>`; }
 function projCounts(pid){
   const l = S.logs.filter(x=>x.projectId===pid).length, t = S.tasks.filter(x=>x.projectId===pid).length, p = S.periods.filter(x=>x.projectId===pid).length;
-  return { total:l+t+p, text:[l?`기록 ${l}개`:'', t?`할 일 ${t}개`:'', p?`기간 업무 ${p}개`:''].filter(Boolean).join(', ') };
+  return { total:l+t+p, text:[l?`기록 ${l}개`:'', t?`할 일 ${t}개`:'', p?`기간 할 일 ${p}개`:''].filter(Boolean).join(', ') };
 }
 function defaultProject(){ const id = S.settings.lastProjectId; return (P(id) && !P(id).archived) ? id : (activeProjects()[0]||{}).id || null; }
 function nextColor(){ const used = activeProjects().map(p=>p.color); for(let i=0;i<7;i++) if(!used.includes(i)) return i; return S.projects.length % 8; }
@@ -361,7 +366,7 @@ function vToday(){
     <button class="icon" data-act="day-next" aria-label="다음 날">${I.right}</button></header>
   <div class="dayctl">${isToday?'':'<button class="todaybtn2" data-act="day-today">오늘로 돌아가기</button>'}<span class="sp"></span><button class="icon" data-act="settings" aria-label="설정">${I.gear}</button></div>
   <div class="pad">
-    ${periods.length?`<section><h2>진행 중인 기간 업무</h2><div class="list">${periods.map(periodCard).join('')}</div></section>`:''}
+    ${periods.length?`<section><h2>진행 중인 기간 할 일</h2><div class="list">${periods.map(periodCard).join('')}</div></section>`:''}
     ${tt.length?`<section><h2>${w} 할 일</h2><div class="card">${tt.map(x=>taskRow(x)).join('')}</div></section>`:''}
     ${over.length?`<section><h2 class="red">밀린 할 일 ${over.length}</h2><div class="card warnc">${over.map(x=>taskRow(x,{showDate:true})).join('')}</div></section>`:''}
     ${nodue.length?`<section><details><summary>마감 없는 할 일 ${nodue.length}</summary><div class="card">${nodue.map(x=>taskRow(x)).join('')}</div></details></section>`:''}
@@ -404,8 +409,7 @@ function vMonth(){
     const pids = [...new Set([...S.tasks.filter(x=>x.date===d).map(x=>x.projectId), ...S.logs.filter(l=>l.date===d).map(l=>l.projectId)])].slice(0,4);
     cells += `<button class="mc ${out?'out':''} ${d===t?'today':''} ${d===ui.sel?'sel':''}" data-act="sel-day" data-d="${d}" aria-label="${fmtD(d)}"><span class="mn ${wdc(d)}">${pd(d).getDate()}</span><span class="dots">${pids.map(id=>`<i style="background:${col(id).solid}"></i>`).join('')}</span></button>`;
   }
-  return `<div><div class="g7 wdh"><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span><span class="sun">일</span></div><div class="g7 mgrid">${cells}</div></div>
-    <section><h2>${fmtD(ui.sel)}</h2>${dayContent(ui.sel)}</section>`;
+  return `<div><div class="g7 wdh"><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span><span class="sun">일</span></div><div class="g7 mgrid">${cells}</div></div>`;
 }
 function dayContent(d){
   const ps = S.periods.filter(p=>p.start<=d && p.end>=d);
@@ -420,10 +424,10 @@ function dayContent(d){
 function vProj(){ return ui.pid && P(ui.pid) ? vProjDetail() : vProjList(); }
 function vProjList(){
   const card = p => { const logs = S.logs.filter(l=>l.projectId===p.id), open = S.tasks.filter(x=>x.projectId===p.id && !x.done).length, last = logs.map(l=>l.date).sort().pop(), c = COLORS[p.color%8];
-    return `<button class="card projc" data-act="open-proj" data-id="${p.id}"><span class="pdot" style="background:${c.solid}"></span><span class="pc-main"><span class="ttl">${h(p.name)}</span><span class="meta">기록 ${logs.length} · 남은 할 일 ${open}${last?' · 최근 '+fmtS(last):''}</span></span>${I.right}</button>`; };
+    return `<div class="prow-d" data-pid="${p.id}">${DEV.viewOnly||p.archived?'':`<span class="handle" data-drag="${p.id}" aria-label="${h(p.name)} 순서 바꾸기">${I.grip}</span>`}<button class="card projc" data-act="open-proj" data-id="${p.id}"><span class="pdot" style="background:${c.solid}"></span><span class="pc-main"><span class="ttl">${h(p.name)}</span><span class="meta">기록 ${logs.length} · 남은 할 일 ${open}${last?' · 최근 '+fmtS(last):''}</span></span>${I.right}</button></div>`; };
   const act = activeProjects(), arch = S.projects.filter(p=>p.archived);
   return `<header class="top"><h1 class="grow">프로젝트</h1>${DEV.viewOnly?'':`<button class="btn sm" data-act="new-proj">+ 새 프로젝트</button>`}</header>
-  <div class="pad"><div class="list">${act.map(card).join('')}</div>
+  <div class="pad"><div class="list" id="plist">${act.map(card).join('')}</div>
   ${arch.length?`<details><summary>완료한 프로젝트 ${arch.length}</summary><div class="list">${arch.map(card).join('')}</div></details>`:''}</div>`;
 }
 function vProjDetail(){
@@ -435,7 +439,7 @@ function vProjDetail(){
   return `<header class="top"><button class="icon" data-act="proj-back" aria-label="프로젝트 목록">${I.left}</button><span class="pdot" style="background:${c.solid}"></span><h1 class="grow">${h(p.name)}</h1>${DEV.viewOnly?'':`<button class="btn sm ghost" data-act="edit-proj" data-id="${p.id}">수정</button>`}</header>
   <div class="pad">
     <div class="meta" style="padding:0 4px">${first?fmtS(first)+' 시작 · ':''}기록 ${logsAll.length} · 남은 할 일 ${open.length}${p.archived?' · 완료한 프로젝트':''}</div>
-    ${pers.length?`<section><h2>기간 업무</h2><div class="list">${pers.map(periodCard).join('')}</div></section>`:''}
+    ${pers.length?`<section><h2>기간 할 일</h2><div class="list">${pers.map(periodCard).join('')}</div></section>`:''}
     ${open.length?`<section><h2>남은 할 일</h2><div class="card">${open.map(x=>taskRow(x,{noChip:true,showDate:true})).join('')}</div></section>`:''}
     <section><h2>지금까지의 기록</h2>
       <details class="card sect filt" ${ui.pfrom||ui.pto||ui.filter!=='all'||ui.pq?'open':''}><summary>기간 · 종류 · 검색으로 골라 보기</summary>
@@ -478,7 +482,7 @@ function searchRes(){
   const Pp = S.periods.filter(x=>(x.title+' '+(x.note||'')).toLowerCase().includes(q));
   if(!L.length && !T.length && !Pp.length) return empty('찾는 내용이 없습니다');
   return `<div class="pad" style="padding:0">
-    ${Pp.length?`<section><h2>기간 업무 ${Pp.length}</h2><div class="list">${Pp.map(periodCard).join('')}</div></section>`:''}
+    ${Pp.length?`<section><h2>기간 할 일 ${Pp.length}</h2><div class="list">${Pp.map(periodCard).join('')}</div></section>`:''}
     ${T.length?`<section><h2>할 일 ${T.length}</h2><div class="card">${T.slice(0,100).map(x=>taskRow(x,{showDate:true})).join('')}</div></section>`:''}
     ${L.length?`<section><h2>기록 ${L.length}</h2><div class="list">${L.slice(0,200).map(l=>logCard(l,{showDate:true,full:true})).join('')}</div></section>`:''}
   </div>`;
@@ -501,8 +505,7 @@ function projPicker(sel){
 const SHEETS = {
   choose: () => head('새로 쓰기') + `<div class="sbody"><div class="choose">
     <button data-act="new-log"><b>기록</b><span>오늘 한 일, 통화, 회의 내용 — 가장 자주 쓰는 것</span></button>
-    <button data-act="new-task"><b>할 일</b><span>특정 날짜에 할 일 하나</span></button>
-    <button data-act="new-period"><b>기간 업무</b><span>며칠~몇 주 걸리는 일. 기간과 비고를 적습니다</span></button></div></div>`,
+    <button data-act="new-task"><b>할 일</b><span>그날 안에 · 시간까지 · 기간 동안 할 일</span></button></div></div>`,
 
   log: sh => { const d = sh.draft, existing = sh.id ? S.tasks.filter(x=>x.logId===sh.id) : [];
     return head(sh.id?'기록 수정':'새 기록') + `<div class="sbody">
@@ -534,29 +537,31 @@ const SHEETS = {
       <div class="fld"><div class="lbl">프로젝트</div>${projPicker(d.projectId)}</div>
       <div class="fld"><label class="lbl" for="f-title">할 일</label><input id="f-title" class="field" value="${h(d.title)}" placeholder="예: 수정 견적서 보내기"></div>
       <div class="fld"><div class="lbl">마감</div>
-        <div class="g3">${[['day','그날 안에'],['time','시간까지'],['none','마감 없음']].map(([k,t])=>`<button class="tchip ${d.due===k?'on':''}" data-act="pick-due" data-v="${k}">${t}</button>`).join('')}</div></div>
-      ${d.due!=='none'?`<div class="fld two"><div><label class="lbl" for="f-date">날짜</label><input id="f-date" type="date" class="field" value="${d.date}"></div>
+        <div class="g3">${[['day','그날 안에'],['time','시간까지'],['range','기간']].map(([k,t])=>`<button class="tchip ${d.due===k?'on':''}" data-act="pick-due" data-v="${k}">${t}</button>`).join('')}</div></div>
+      ${d.due==='range'?`<div class="fld two"><div><label class="lbl" for="f-start">시작</label><input id="f-start" type="date" class="field" value="${d.start}"></div><div><label class="lbl" for="f-end">마감</label><input id="f-end" type="date" class="field" value="${d.end}"></div></div>
+        <div class="chips">${[['week','이번 주까지'],['nweek','다음 주까지'],['month','이번 달까지']].map(([k,t])=>`<button class="fchip" data-act="range-quick" data-v="${k}">${t}</button>`).join('')}</div>`:''}
+      ${d.due!=='none' && d.due!=='range'?`<div class="fld two"><div><label class="lbl" for="f-date">날짜</label><input id="f-date" type="date" class="field" value="${d.date}"></div>
         ${d.due==='time'?`<div><label class="lbl" for="f-ttime">시간</label><input id="f-ttime" type="time" class="field" value="${d.time||''}"></div>`:''}</div>
       ${d.due==='time'?`<div class="chips"><button class="fchip ${d.tmode!=='at'?'on':''}" data-act="pick-tmode" data-v="by">이 시간까지 끝내기</button><button class="fchip ${d.tmode==='at'?'on':''}" data-act="pick-tmode" data-v="at">이 시각에 하기 (약속 등)</button></div>`:''}`:''}
-      ${pers.length?`<div class="fld"><label class="lbl" for="f-per">기간 업무에 속함 (선택)</label><select id="f-per" class="field"><option value="">없음</option>${pers.map(p=>`<option value="${p.id}" ${d.periodId===p.id?'selected':''}>${h(p.title)}</option>`).join('')}</select></div>`:''}
+      ${pers.length && d.due!=='range'?`<div class="fld"><label class="lbl" for="f-per">기간 할 일에 속함 (선택)</label><select id="f-per" class="field"><option value="">없음</option>${pers.map(p=>`<option value="${p.id}" ${d.periodId===p.id?'selected':''}>${h(p.title)}</option>`).join('')}</select></div>`:''}
       ${src?`<button class="card lcard" data-act="edit-log" data-id="${src.id}"><span class="lhead"><b>나온 기록</b><span>${fmtSW(src.date)} ${h(src.type||'')}</span></span><span class="lbody">${h(src.body)}</span></button>`:''}
       ${sh.id?`<button class="btn danger full" data-act="del-task">이 할 일 삭제</button>`:''}
     </div><div class="sfoot"><button class="btn full" data-act="save-task">저장</button></div>`; },
 
   period: sh => { const d = sh.draft;
-    return head(sh.id?'기간 업무 수정':'새 기간 업무') + `<div class="sbody">
+    return head(sh.id?'기간 할 일 수정':'새 기간 할 일') + `<div class="sbody">
       <div class="fld"><div class="lbl">프로젝트</div>${projPicker(d.projectId)}</div>
       <div class="fld"><label class="lbl" for="f-title">업무 이름</label><input id="f-title" class="field" value="${h(d.title)}" placeholder="예: 보고서 초안 작성"></div>
       <div class="fld two"><div><label class="lbl" for="f-start">시작</label><input id="f-start" type="date" class="field" value="${d.start}"></div><div><label class="lbl" for="f-end">마감</label><input id="f-end" type="date" class="field" value="${d.end}"></div></div>
       <div class="fld"><label class="lbl" for="f-note">비고 · 고려하고 참고할 것 (선택)</label><textarea id="f-note" class="field note" placeholder="예: 표 양식은 작년 보고서 참고">${h(d.note)}</textarea></div>
-      ${sh.id?`<button class="btn danger full" data-act="del-period">이 기간 업무 삭제</button>`:''}
+      ${sh.id?`<button class="btn danger full" data-act="del-period">이 기간 할 일 삭제</button>`:''}
     </div><div class="sfoot"><button class="btn full" data-act="save-period">저장</button></div>`; },
 
-  pview: sh => { const p = S.periods.find(x=>x.id===sh.id); if(!p) return head('기간 업무') + `<div class="sbody">${empty('삭제된 업무입니다')}</div>`;
+  pview: sh => { const p = S.periods.find(x=>x.id===sh.id); if(!p) return head('기간 할 일') + `<div class="sbody">${empty('삭제된 업무입니다')}</div>`;
     const t = today(), total = diff(p.start,p.end)+1, el = Math.min(total, Math.max(0, diff(p.start,t)+1)), c = col(p.projectId);
     const subs = S.tasks.filter(x=>x.periodId===p.id).sort(byDue);
     const logs = S.logs.filter(l=>l.projectId===p.projectId && l.date>=p.start && l.date<=p.end).sort(byDateDesc);
-    return head('기간 업무', DEV.viewOnly?'':`<button class="btn sm ghost" data-act="edit-period" data-id="${p.id}">수정</button>`) + `<div class="sbody">
+    return head('기간 할 일', DEV.viewOnly?'':`<button class="btn sm ghost" data-act="edit-period" data-id="${p.id}">수정</button>`) + `<div class="sbody">
       <div class="phead"><div class="meta">${chip(p.projectId)}</div><h2 class="big">${h(p.title)}</h2>
         <div class="prow2">${I.cal}<span>${fmtD(p.start)} – ${fmtD(p.end)}</span><b style="color:${!p.done&&p.end<t?'var(--red)':c.fg}">${dday(p)}</b></div>
         <span class="bar"><span style="width:${p.done?100:Math.round(el/total*100)}%;background:${c.solid}"></span></span>
@@ -596,7 +601,7 @@ const SHEETS = {
         <p><b>이 기기를 기록용으로 복원</b>할 때(폰을 바꿨을 때 등): 지금 이 기기의 내용이 백업 파일 내용으로 <b>바뀝니다.</b></p>
         <button class="btn ghost full" data-act="import-restore">기록용으로 복원</button>
         <input type="file" id="file" accept=".txt,.json,text/plain,application/json" class="hidden"></div>
-      <div class="card sect"><h3>앱 정보</h3><p>작업일지 ${APP_VERSION} · 프로젝트 ${S.projects.length} · 기록 ${S.logs.length} · 할 일 ${S.tasks.length} · 기간 업무 ${S.periods.length}</p><p>모든 내용은 이 기기 안에만 저장됩니다.</p></div>
+      <div class="card sect"><h3>앱 정보</h3><p>작업일지 ${APP_VERSION} · 프로젝트 ${S.projects.length} · 기록 ${S.logs.length} · 할 일 ${S.tasks.length} · 기간 할 일 ${S.periods.length}</p><p>모든 내용은 이 기기 안에만 저장됩니다.</p></div>
     </div>`; },
 };
 function renderSheet(){
@@ -612,7 +617,7 @@ function collect(){
   const set = (k,id) => { const x = v(id); if(x !== undefined) d[k] = x; };
   if(sh.type==='log'){ set('body','f-body'); set('who','f-who'); set('time','f-time'); const dt = v('f-date'); if(dt) d.date = dt;
     document.querySelectorAll('[data-nt]').forEach(e=>{ const r = d.newTasks[+e.dataset.nt]; if(r) r[e.dataset.k] = e.value; }); }
-  if(sh.type==='task'){ set('title','f-title'); set('time','f-ttime'); const dt = v('f-date'); if(dt) d.date = dt; const pp = v('f-per'); if(pp !== undefined) d.periodId = pp || null; }
+  if(sh.type==='task'){ set('title','f-title'); set('time','f-ttime'); const dt = v('f-date'); if(dt) d.date = dt; const st = v('f-start'), en = v('f-end'); if(st) d.start = st; if(en) d.end = en; const pp = v('f-per'); if(pp !== undefined) d.periodId = pp || null; }
   if(sh.type==='period'){ set('title','f-title'); set('note','f-note'); const a = v('f-start'), b = v('f-end'); if(a) d.start = a; if(b) d.end = b; }
   if(sh.type==='projedit'){ set('name','f-name'); }
 }
@@ -655,12 +660,14 @@ document.addEventListener('click', async e => {
     case 'more': collect(); d.more = true; d.newTasks = d.newTasks || []; renderSheet(); break;
     case 'day-prev': case 'day-next': moveDay(a==='day-prev'?-1:1); break;
     case 'day-today': ui.day = null; renderMain(); break;
+    case 'range-quick': { collect(); const v = el.dataset.v, st = d.start || today();
+      d.end = v==='week' ? addD(monday(st),6) : v==='nweek' ? addD(monday(st),13) : ymd(new Date(pd(st).getFullYear(), pd(st).getMonth()+1, 0)); renderSheet(); break; }
     case 'pick-due': collect(); d.due = el.dataset.v; renderSheet(); break;
     case 'pick-tmode': collect(); d.tmode = el.dataset.v; renderSheet(); break;
     case 'pick-type': collect(); d.type = d.type===el.dataset.v ? '' : el.dataset.v; renderSheet(); break;
     case 'pick-proj': collect(); d.projectId = id; if(sh.type==='task') d.periodId = null; renderSheet(); break;
     case 'quick-proj': { collect(); const name = (prompt('새 프로젝트 이름') || '').trim(); if(!name) return;
-      const p = { id:uid(), name, color:nextColor(), archived:false, createdAt:Date.now() }; S.projects.push(p); await save(); d.projectId = p.id; renderSheet(); break; }
+      const p = { id:uid(), name, color:nextColor(), archived:false, createdAt:Date.now(), order:nextOrder() }; S.projects.push(p); await save(); d.projectId = p.id; renderSheet(); break; }
     case 'add-nt': collect(); d.newTasks.push({ title:'', date:d.date }); renderSheet(); { const ins = document.querySelectorAll('[data-nt][data-k="title"]'); if(ins.length) ins[ins.length-1].focus(); } break;
     case 'save-log': { collect();
       if(!d.projectId) return toast('프로젝트를 골라 주세요');
@@ -674,13 +681,19 @@ document.addEventListener('click', async e => {
     case 'del-log': if(!confirm('이 기록을 삭제할까요?\n여기서 나온 할 일은 남겨 둡니다.')) return;
       S.logs = S.logs.filter(x=>x.id!==sh.id); S.tasks.forEach(x=>{ if(x.logId===sh.id) x.logId = null; }); await save(); closeSheet(); toast('삭제했습니다'); break;
 
-    case 'new-task': openSheet({ type:'task', draft:{ projectId:defaultProject(), title:'', date:el.dataset.d || (ui.tab==='today' && ui.day) || today(), time:'', due:'day', tmode:'by', periodId:null } }, sh && sh.type==='choose'); setTimeout(()=>{ const f = $('#f-title'); if(f) f.focus(); }, 50); break;
+    case 'new-task': { const nd = el.dataset.d || (ui.tab==='today' && ui.day) || today();
+      openSheet({ type:'task', draft:{ projectId:defaultProject(), title:'', date:nd, time:'', due:'day', tmode:'by', periodId:null, start:nd, end:addD(monday(nd),6) } }, sh && sh.type==='choose'); }
+      setTimeout(()=>{ const f = $('#f-title'); if(f) f.focus(); }, 50); break;
     case 'new-subtask': { const p = S.periods.find(x=>x.id===id); const t = today();
-      openSheet({ type:'task', draft:{ projectId:p.projectId, title:'', date: t<p.start ? p.start : t>p.end ? p.end : t, time:'', due:'day', tmode:'by', periodId:p.id } }); break; }
+      openSheet({ type:'task', draft:{ projectId:p.projectId, title:'', date: t<p.start ? p.start : t>p.end ? p.end : t, time:'', due:'day', tmode:'by', periodId:p.id, start:t, end:p.end } }); break; }
     case 'edit-task': { if(DEV.viewOnly) return; const x = S.tasks.find(t=>t.id===id); if(!x) return;
-      openSheet({ type:'task', id, draft:{ projectId:x.projectId, title:x.title, date:x.date||today(), time:x.time||'', due: !x.date?'none':x.time?'time':'day', tmode:x.tmode||'by', periodId:x.periodId||null } }); break; }
+      openSheet({ type:'task', id, draft:{ projectId:x.projectId, title:x.title, date:x.date||today(), time:x.time||'', due: !x.date?'none':x.time?'time':'day', tmode:x.tmode||'by', periodId:x.periodId||null, start:x.date||today(), end:addD(monday(x.date||today()),6) } }); break; }
     case 'save-task': { collect(); if(!d.projectId) return toast('프로젝트를 골라 주세요'); if(!d.title.trim()) return toast('할 일을 적어 주세요');
       if(d.due==='time' && !d.time) return toast('시간을 정해 주세요');
+      if(d.due==='range'){ if(d.end < d.start) return toast('마감일이 시작일보다 빠릅니다');
+        S.periods.push({ id:uid(), projectId:d.projectId, title:d.title.trim(), start:d.start, end:d.end, note:'', done:false, createdAt:Date.now() });
+        if(sh.id) S.tasks = S.tasks.filter(x=>x.id!==sh.id);
+        S.settings.lastProjectId = d.projectId; await save(); closeSheet(); toast('저장했습니다'); break; }
       const due = { date: d.due==='none' ? null : d.date, time: d.due==='time' ? d.time : '', tmode: d.due==='time' ? (d.tmode||'by') : '' };
       if(sh.id){ Object.assign(S.tasks.find(x=>x.id===sh.id), { projectId:d.projectId, title:d.title.trim(), ...due, periodId:d.periodId||null }); }
       else S.tasks.push({ id:uid(), projectId:d.projectId, title:d.title.trim(), ...due, done:false, doneAt:null, logId:null, periodId:d.periodId||null, createdAt:Date.now() });
@@ -695,7 +708,7 @@ document.addEventListener('click', async e => {
         S.tasks.forEach(x=>{ if(x.periodId===p.id) x.projectId = d.projectId; }); }
       else S.periods.push({ id:uid(), projectId:d.projectId, title:d.title.trim(), start:d.start, end:d.end, note:d.note, done:false, createdAt:Date.now() });
       S.settings.lastProjectId = d.projectId; await save(); closeSheet(); toast('저장했습니다'); break; }
-    case 'del-period': if(!confirm('이 기간 업무를 삭제할까요?\n세부 할 일은 일반 할 일로 남겨 둡니다.')) return;
+    case 'del-period': if(!confirm('이 기간 할 일를 삭제할까요?\n세부 할 일은 일반 할 일로 남겨 둡니다.')) return;
       S.periods = S.periods.filter(x=>x.id!==sh.id); S.tasks.forEach(x=>{ if(x.periodId===sh.id) x.periodId = null; }); await save();
       ui.stack = ui.stack.filter(s=>!(s.type==='pview' && s.id===sh.id)); closeSheet(); break;
     case 'period-done': { const p = S.periods.find(x=>x.id===id); p.done = !p.done; await save(); refresh(); toast(p.done?'완료 처리했습니다':'다시 진행 중입니다'); break; }
@@ -706,8 +719,7 @@ document.addEventListener('click', async e => {
       else { const x = pd(ui.anchor); const n = new Date(x.getFullYear(), x.getMonth()+s, 1); ui.anchor = ymd(n); const t = today(); ui.sel = (pd(t).getMonth()===n.getMonth() && pd(t).getFullYear()===n.getFullYear()) ? t : ui.anchor; }
       renderMain(); break; }
     case 'cal-today': ui.anchor = today(); ui.sel = today(); renderMain(); break;
-    case 'sel-day': ui.sel = el.dataset.d; renderMain(); break;
-    case 'open-day': openSheet({ type:'day', date:el.dataset.d }); break;
+    case 'sel-day': case 'open-day': { const dd = el.dataset.d; ui.sel = dd; if(ui.sheet) closeAll(); ui.day = dd===today() ? null : dd; ui.tab = 'today'; renderMain(); $('#view').scrollTop = 0; break; }
 
     case 'open-proj': ui.pid = id; ui.filter = 'all'; ui.pq = ''; ui.pfrom = ''; ui.pto = ''; if(ui.sheet) closeAll(); ui.tab = 'proj'; renderMain(); $('#view').scrollTop = 0; break;
     case 'proj-back': ui.pid = null; renderMain(); break;
@@ -722,7 +734,7 @@ document.addEventListener('click', async e => {
     case 'proj-archive': collect(); d.archived = !d.archived; renderSheet(); toast(d.archived?'저장하면 완료 처리됩니다':'저장하면 다시 진행 중이 됩니다'); break;
     case 'save-proj': { collect(); if(!d.name.trim()) return toast('이름을 적어 주세요');
       if(sh.id) Object.assign(P(sh.id), { name:d.name.trim(), color:d.color, archived:d.archived });
-      else S.projects.push({ id:uid(), name:d.name.trim(), color:d.color, archived:false, createdAt:Date.now() });
+      else S.projects.push({ id:uid(), name:d.name.trim(), color:d.color, archived:false, createdAt:Date.now(), order:nextOrder() });
       await save(); closeSheet(); break; }
     case 'move-proj': { collect(); const pid = sh.id, to = (document.getElementById('f-move')||{}).value; if(!to) return toast('옮길 프로젝트를 고르세요');
       const c = projCounts(pid);
@@ -759,7 +771,7 @@ function projectReport(p){
   const open = S.tasks.filter(x=>x.projectId===p.id && !x.done).sort(byDue);
   const pers = S.periods.filter(x=>x.projectId===p.id);
   let t = `[${p.name}] 작업 기록 · ${rangeText()}${ui.filter!=='all'?' · '+ui.filter:''} (${today()} 기준)\n`;
-  if(pers.length){ t += `\n■ 기간 업무\n`; pers.forEach(x=>{ t += `- ${x.title} (${fmtS(x.start)}~${fmtS(x.end)}, ${dday(x)})\n`; if(x.note) t += x.note.split('\n').map(s=>'    '+s).join('\n') + '\n'; }); }
+  if(pers.length){ t += `\n■ 기간 할 일\n`; pers.forEach(x=>{ t += `- ${x.title} (${fmtS(x.start)}~${fmtS(x.end)}, ${dday(x)})\n`; if(x.note) t += x.note.split('\n').map(s=>'    '+s).join('\n') + '\n'; }); }
   if(open.length){ t += `\n■ 남은 할 일\n`; open.forEach(x=>{ t += `- ${x.title} (${dueText(x)})\n`; }); }
   t += `\n■ 기록 ${logs.length}건\n`;
   logs.forEach(l=>{ t += `\n${fmtSW(l.date)}${l.time?' '+l.time:''}${l.type?' · '+l.type:''}${l.who?' · '+l.who:''}\n${l.body}\n`;
@@ -793,7 +805,7 @@ async function importBackup(input){
   const f = input.files[0]; input.value = ''; if(!f) return;
   let data; try{ data = JSON.parse(await f.text()); }catch(e){ alert('백업 파일을 읽을 수 없습니다.'); return; }
   if(data.app !== 'worklog' || !data.state){ alert('작업일지 백업 파일이 아닙니다.'); return; }
-  const st = data.state, cnt = `기록 ${(st.logs||[]).length} · 할 일 ${(st.tasks||[]).length} · 기간 업무 ${(st.periods||[]).length}`;
+  const st = data.state, cnt = `기록 ${(st.logs||[]).length} · 할 일 ${(st.tasks||[]).length} · 기간 할 일 ${(st.periods||[]).length}`;
   const when = data.exportedAt ? new Date(data.exportedAt).toLocaleString('ko-KR') : '';
   const msg = importMode==='view'
     ? `${when} 백업 (${cnt})을 보기 전용으로 엽니다.\n이 기기에 있던 내용은 이 백업으로 바뀝니다. 계속할까요?`
@@ -810,6 +822,23 @@ let swX = 0, swY = 0, swOK = false;
 document.addEventListener('touchstart', e=>{ swOK = ui.tab==='today' && !ui.sheet && !!e.target.closest('#view') && !e.target.closest('input,textarea'); swX = e.touches[0].clientX; swY = e.touches[0].clientY; }, { passive:true });
 document.addEventListener('touchend', e=>{ if(!swOK) return; const dx = e.changedTouches[0].clientX - swX, dy = e.changedTouches[0].clientY - swY;
   if(Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy)*1.6) moveDay(dx < 0 ? 1 : -1); }, { passive:true });
+
+// 프로젝트 순서: 왼쪽 손잡이를 잡고 위아래로 끌기
+let drag = null;
+document.addEventListener('pointerdown', e=>{ const hd = e.target.closest('[data-drag]'); if(!hd) return;
+  e.preventDefault(); const row = hd.closest('.prow-d'); drag = { row, id:hd.dataset.drag, moved:false }; row.classList.add('dragging');
+  try{ hd.setPointerCapture(e.pointerId); }catch(err){} });
+document.addEventListener('pointermove', e=>{ if(!drag) return; e.preventDefault();
+  const list = $('#plist'); if(!list) return;
+  const rows = [...list.querySelectorAll('.prow-d')].filter(r=>r!==drag.row);
+  let before = null; for(const r of rows){ const b = r.getBoundingClientRect(); if(e.clientY < b.top + b.height/2){ before = r; break; } }
+  if(before !== drag.row.nextElementSibling || (!before && drag.row !== list.lastElementChild)){ list.insertBefore(drag.row, before); drag.moved = true; }
+  const v = $('#view'), vb = v.getBoundingClientRect(); if(e.clientY < vb.top + 50) v.scrollTop -= 12; else if(e.clientY > vb.bottom - 50) v.scrollTop += 12; }, { passive:false });
+async function endDrag(){ if(!drag) return; const d = drag; drag = null; d.row.classList.remove('dragging');
+  if(!d.moved) return;
+  [...$('#plist').querySelectorAll('.prow-d')].forEach((r,i)=>{ const p = P(r.dataset.pid); if(p) p.order = i+1; });
+  await save(); toast('순서를 바꿨습니다'); }
+document.addEventListener('pointerup', endDrag); document.addEventListener('pointercancel', endDrag);
 
 /* ===== 시작 ===== */
 async function boot(){
