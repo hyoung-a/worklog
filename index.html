@@ -188,8 +188,8 @@ textarea.note{min-height:120px}
   <main id="view"></main>
   <button id="fab" data-act="fab" aria-label="새로 쓰기"></button>
   <nav id="nav">
-    <button data-act="tab" data-tab="today"></button>
     <button data-act="tab" data-tab="cal"></button>
+    <button data-act="tab" data-tab="today"></button>
     <button data-act="tab" data-tab="proj"></button>
     <button data-act="tab" data-tab="search"></button>
   </nav>
@@ -198,7 +198,7 @@ textarea.note{min-height:120px}
 
 <script>
 'use strict';
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 const SCHEMA = 1;
 
 /* ===== 아이콘 ===== */
@@ -300,7 +300,7 @@ function defaultProject(){ const id = S.settings.lastProjectId; return (P(id) &&
 function nextColor(){ const used = activeProjects().map(p=>p.color); for(let i=0;i<7;i++) if(!used.includes(i)) return i; return S.projects.length % 8; }
 
 /* ===== 화면 상태 ===== */
-const ui = { day:null, pfrom:'', pto:'', pfull:true, tab:'today', cal:'week', anchor:today(), sel:today(), pid:null, filter:'all', pq:'', q:'', sheet:null, stack:[] };
+const ui = { day:null, pfrom:'', pto:'', pfull:true, tab:'cal', cal:'month', anchor:today(), sel:today(), pid:null, filter:'all', pq:'', q:'', sheet:null, stack:[] };
 
 /* ===== 공통 조각 ===== */
 function dday(p){ if(p.done) return '완료'; const r = diff(today(), p.end); return r>0 ? `D-${r}` : r===0 ? 'D-day' : `${-r}일 지남`; }
