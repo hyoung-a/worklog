@@ -102,15 +102,19 @@ h2 .meta{font-weight:400;display:inline}
 .wdot{width:7px;height:7px;border-radius:4px;flex:none}
 .dlogs,.dempty{font-size:12px;color:var(--sub);padding:9px 8px;width:100%}
 .dlogs{color:var(--acc);font-weight:500}
-.mgrid{gap:3px}
-.mc{height:58px;border-radius:8px;background:#fff;border:1px solid transparent;display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:6px}
+.mgrid{display:flex;flex-direction:column;gap:3px;touch-action:pan-y}
+.mweek{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));column-gap:3px;row-gap:1px;min-height:58px}
+.mbar{position:relative;z-index:1;height:16px;font-size:10.5px;line-height:16px;font-weight:600;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:clip;text-align:left}
+.mbar.pdone{opacity:.45}
+.dots em{font-style:normal;font-size:10px;color:var(--sub);line-height:7px}
+.mc{min-height:58px;border-radius:8px;background:#fff;border:1px solid transparent;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:4px 0 6px}
 .mc.out{background:transparent;opacity:.4}
-.mc.today .mn{color:#fff;background:var(--acc);border-radius:10px;padding:0 6px}
+.mc.today .mn{color:#fff!important;background:var(--acc);border-radius:10px;padding:0 6px}
 .mc.sel{border:2px solid var(--acc)}
 .mn{font-size:13px;font-weight:500}
 .dots{display:flex;gap:3px;flex-wrap:wrap;justify-content:center;padding:0 2px}
 .dots i{width:7px;height:7px;border-radius:4px;display:block}
-@media(min-width:600px){.mc{height:84px}}
+@media(min-width:600px){.mweek{min-height:84px}}
 /* 프로젝트 */
 .prow-d{display:flex;align-items:stretch;gap:4px}.prow-d.dragging{opacity:.85}.prow-d.dragging .projc{box-shadow:0 8px 20px rgba(31,35,40,.18);border-color:var(--acc)}
 .handle{width:36px;flex:none;display:flex;align-items:center;justify-content:center;color:#9AA0A8;touch-action:none;cursor:grab}
@@ -154,6 +158,8 @@ textarea.note{min-height:120px}
 .pchip{height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--line);background:#fff;font-size:14px}
 .pchip.on{border-width:2px;font-weight:700}
 .pchip.add{border-style:dashed;color:var(--sub);background:none}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.g2 .tchip{font-size:13px}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .tchip{height:42px;border-radius:12px;border:1px solid var(--line);background:#fff;text-align:center;font-size:14px}
@@ -198,7 +204,7 @@ textarea.note{min-height:120px}
 
 <script>
 'use strict';
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.1.0';
 const SCHEMA = 1;
 
 /* ===== 아이콘 ===== */
@@ -250,6 +256,7 @@ const pd = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y,m-
 const addD = (s,n) => { const d = pd(s); d.setDate(d.getDate()+n); return ymd(d); };
 const diff = (a,b) => Math.round((pd(b)-pd(a))/86400000);
 const today = () => ymd(new Date());
+const sunday = s => { const d = pd(s); d.setDate(d.getDate() - d.getDay()); return ymd(d); };
 const monday = s => { const d = pd(s); d.setDate(d.getDate() - (d.getDay()+6)%7); return ymd(d); };
 const fmtD = s => { const d = pd(s); return `${d.getMonth()+1}월 ${d.getDate()}일 (${WD[d.getDay()]})`; };
 const fmtS = s => { const d = pd(s); return `${d.getMonth()+1}/${d.getDate()}`; };
@@ -406,16 +413,37 @@ function vWeek(){
   }
   return `${ps.length?`<div class="card bars"><div class="g7 wdh"><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span><span>일</span></div><div class="g7 barg">${bars}</div></div>`:''}<div class="list">${days}</div>`;
 }
+const onMonth = p => p.onMonth !== false;   // 예전 기록(값 없음)은 표시
+const MLANES = 3;
 function vMonth(){
   const a = pd(ui.anchor), first = ymd(new Date(a.getFullYear(), a.getMonth(), 1)), last = ymd(new Date(a.getFullYear(), a.getMonth()+1, 0));
-  const gs = monday(first), ge = addD(monday(last),6), n = diff(gs,ge)+1, t = today();
-  let cells = '';
-  for(let i=0;i<n;i++){
-    const d = addD(gs,i), out = pd(d).getMonth() !== a.getMonth();
-    const pids = [...new Set([...S.tasks.filter(x=>x.date===d).map(x=>x.projectId), ...S.logs.filter(l=>l.date===d).map(l=>l.projectId)])].slice(0,4);
-    cells += `<button class="mc ${out?'out':''} ${d===t?'today':''} ${d===ui.sel?'sel':''}" data-act="sel-day" data-d="${d}" aria-label="${fmtD(d)}"><span class="mn ${wdc(d)}">${pd(d).getDate()}</span><span class="dots">${pids.map(id=>`<i style="background:${col(id).solid}"></i>`).join('')}</span></button>`;
+  const gs = sunday(first), ge = addD(sunday(last),6), weeks = (diff(gs,ge)+1)/7, t = today();
+  const allP = S.periods.filter(onMonth).sort((x,y)=>x.start.localeCompare(y.start) || y.end.localeCompare(x.end));
+  let html = '';
+  for(let w=0; w<weeks; w++){
+    const ws = addD(gs, w*7), we = addD(ws,6);
+    // 이번 주에 걸친 막대를 줄(lane)에 배치
+    const lanes = [], hidden = [0,0,0,0,0,0,0];
+    let bars = '';
+    for(const p of allP.filter(p=>p.start<=we && p.end>=ws)){
+      const c0 = Math.max(0,diff(ws,p.start)), c1 = Math.min(6,diff(ws,p.end));
+      let li = lanes.findIndex(end=>end < c0);
+      if(li < 0){ li = lanes.length; lanes.push(-1); }
+      lanes[li] = c1;
+      if(li >= MLANES){ for(let i=c0;i<=c1;i++) hidden[i]++; continue; }
+      const c = col(p.projectId), L = p.start<ws?0:4, R = p.end>we?0:4;
+      bars += `<button class="mbar ${p.done?'pdone':''}" style="grid-column:${c0+1} / ${c1+2};grid-row:${li+2};background:${c.solid};color:${c.tx};border-radius:${L}px ${R}px ${R}px ${L}px;${L?'margin-left:2px;':''}${R?'margin-right:2px;':''}" data-act="open-period" data-id="${p.id}">${h(p.title)}</button>`;
+    }
+    const nl = Math.min(lanes.length, MLANES);
+    let cells = '';
+    for(let i=0;i<7;i++){
+      const d = addD(ws,i), out = pd(d).getMonth() !== a.getMonth();
+      const pids = [...new Set([...S.tasks.filter(x=>x.date===d).map(x=>x.projectId), ...S.logs.filter(l=>l.date===d).map(l=>l.projectId)])].slice(0,4);
+      cells += `<button class="mc ${out?'out':''} ${d===t?'today':''} ${d===ui.sel?'sel':''}" style="grid-column:${i+1};grid-row:1 / ${nl+3}" data-act="sel-day" data-d="${d}" aria-label="${fmtD(d)}"><span class="mn ${wdc(d)}">${pd(d).getDate()}</span><span class="dots">${pids.map(id=>`<i style="background:${col(id).solid}"></i>`).join('')}${hidden[i]?`<em>+${hidden[i]}</em>`:''}</span></button>`;
+    }
+    html += `<div class="mweek" style="grid-template-rows:24px ${nl?`repeat(${nl},17px) `:''}minmax(18px,1fr)">${cells}${bars}</div>`;
   }
-  return `<div><div class="g7 wdh"><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span><span class="sun">일</span></div><div class="g7 mgrid">${cells}</div></div>`;
+  return `<div><div class="g7 wdh"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div><div class="mgrid">${html}</div></div>`;
 }
 function dayContent(d){
   const ps = S.periods.filter(p=>p.start<=d && p.end>=d);
@@ -559,6 +587,8 @@ const SHEETS = {
       <div class="fld"><div class="lbl">프로젝트</div>${projPicker(d.projectId)}</div>
       <div class="fld"><label class="lbl" for="f-title">업무 이름</label><input id="f-title" class="field" value="${h(d.title)}" placeholder="예: 보고서 초안 작성"></div>
       <div class="fld two"><div><label class="lbl" for="f-start">시작</label><input id="f-start" type="date" class="field" value="${d.start}"></div><div><label class="lbl" for="f-end">마감</label><input id="f-end" type="date" class="field" value="${d.end}"></div></div>
+      <div class="fld"><div class="lbl">월간 달력에 막대로 표시</div>
+        <div class="g2">${[[true,'표시 (기간이 확실한 일)'],[false,'안 함 (큰 방향만)']].map(([k,t])=>`<button class="tchip ${d.onMonth===k?'on':''}" data-act="pick-onmonth" data-v="${k?1:0}">${t}</button>`).join('')}</div></div>
       <div class="fld"><label class="lbl" for="f-note">비고 · 고려하고 참고할 것 (선택)</label><textarea id="f-note" class="field note" placeholder="예: 표 양식은 작년 보고서 참고">${h(d.note)}</textarea></div>
       ${sh.id?`<button class="btn danger full" data-act="del-period">이 기간 할 일 삭제</button>`:''}
     </div><div class="sfoot"><button class="btn full" data-act="save-period">저장</button></div>`; },
@@ -646,6 +676,7 @@ function refresh(){ collect(); renderMain(); if(ui.sheet) renderSheet(); }
 const WRITE = new Set(['toggle','fab','new-log','new-task','new-period','new-subtask','new-proj','save-log','save-task','save-period','save-proj','del-log','del-task','del-period','del-proj','move-proj','period-done','edit-period','edit-proj','quick-proj','export','share-backup']);
 let importMode = null;
 document.addEventListener('click', async e => {
+  if(swSkip) return;
   const el = e.target.closest('[data-act]'); if(!el) return;
   const a = el.dataset.act, id = el.dataset.id;
   if(DEV.viewOnly && WRITE.has(a)){ e.preventDefault(); toast('보기 전용 기기에서는 고칠 수 없습니다'); return; }
@@ -670,6 +701,7 @@ document.addEventListener('click', async e => {
     case 'day-today': ui.day = null; renderMain(); break;
     case 'range-quick': { collect(); const v = el.dataset.v, st = d.start || today();
       d.end = v==='week' ? addD(monday(st),6) : v==='nweek' ? addD(monday(st),13) : ymd(new Date(pd(st).getFullYear(), pd(st).getMonth()+1, 0)); renderSheet(); break; }
+    case 'pick-onmonth': collect(); d.onMonth = el.dataset.v==='1'; renderSheet(); break;
     case 'pick-due': collect(); d.due = el.dataset.v; renderSheet(); break;
     case 'pick-tmode': collect(); d.tmode = el.dataset.v; renderSheet(); break;
     case 'pick-type': collect(); d.type = d.type===el.dataset.v ? '' : el.dataset.v; renderSheet(); break;
@@ -708,13 +740,13 @@ document.addEventListener('click', async e => {
       S.settings.lastProjectId = d.projectId; await save(); closeSheet(); toast('저장했습니다'); break; }
     case 'del-task': if(!confirm('이 할 일을 삭제할까요?')) return; S.tasks = S.tasks.filter(x=>x.id!==sh.id); await save(); closeSheet(); break;
 
-    case 'new-period': openSheet({ type:'period', draft:{ projectId:defaultProject(), title:'', start:today(), end:addD(today(),6), note:'' } }, sh && sh.type==='choose'); break;
+    case 'new-period': openSheet({ type:'period', draft:{ projectId:defaultProject(), title:'', start:today(), end:addD(today(),6), note:'', onMonth:true } }, sh && sh.type==='choose'); break;
     case 'open-period': openSheet({ type:'pview', id }); break;
-    case 'edit-period': { const p = S.periods.find(x=>x.id===id); openSheet({ type:'period', id, draft:{ projectId:p.projectId, title:p.title, start:p.start, end:p.end, note:p.note||'' } }); break; }
+    case 'edit-period': { const p = S.periods.find(x=>x.id===id); openSheet({ type:'period', id, draft:{ projectId:p.projectId, title:p.title, start:p.start, end:p.end, note:p.note||'', onMonth:onMonth(p) } }); break; }
     case 'save-period': { collect(); if(!d.projectId) return toast('프로젝트를 골라 주세요'); if(!d.title.trim()) return toast('업무 이름을 적어 주세요'); if(d.end < d.start) return toast('마감일이 시작일보다 빠릅니다');
-      if(sh.id){ const p = S.periods.find(x=>x.id===sh.id); Object.assign(p, { projectId:d.projectId, title:d.title.trim(), start:d.start, end:d.end, note:d.note });
+      if(sh.id){ const p = S.periods.find(x=>x.id===sh.id); Object.assign(p, { projectId:d.projectId, title:d.title.trim(), start:d.start, end:d.end, note:d.note, onMonth:d.onMonth });
         S.tasks.forEach(x=>{ if(x.periodId===p.id) x.projectId = d.projectId; }); }
-      else S.periods.push({ id:uid(), projectId:d.projectId, title:d.title.trim(), start:d.start, end:d.end, note:d.note, done:false, createdAt:Date.now() });
+      else S.periods.push({ id:uid(), projectId:d.projectId, title:d.title.trim(), start:d.start, end:d.end, note:d.note, onMonth:d.onMonth, done:false, createdAt:Date.now() });
       S.settings.lastProjectId = d.projectId; await save(); closeSheet(); toast('저장했습니다'); break; }
     case 'del-period': if(!confirm('이 기간 할 일를 삭제할까요?\n세부 할 일은 일반 할 일로 남겨 둡니다.')) return;
       S.periods = S.periods.filter(x=>x.id!==sh.id); S.tasks.forEach(x=>{ if(x.periodId===sh.id) x.periodId = null; }); await save();
@@ -722,10 +754,7 @@ document.addEventListener('click', async e => {
     case 'period-done': { const p = S.periods.find(x=>x.id===id); p.done = !p.done; await save(); refresh(); toast(p.done?'완료 처리했습니다':'다시 진행 중입니다'); break; }
 
     case 'cal-mode': ui.cal = el.dataset.v; if(ui.cal==='month') ui.sel = ui.anchor; renderMain(); break;
-    case 'cal-prev': case 'cal-next': { const s = a==='cal-prev' ? -1 : 1;
-      if(ui.cal==='week') ui.anchor = addD(ui.anchor, 7*s);
-      else { const x = pd(ui.anchor); const n = new Date(x.getFullYear(), x.getMonth()+s, 1); ui.anchor = ymd(n); const t = today(); ui.sel = (pd(t).getMonth()===n.getMonth() && pd(t).getFullYear()===n.getFullYear()) ? t : ui.anchor; }
-      renderMain(); break; }
+    case 'cal-prev': case 'cal-next': moveCal(a==='cal-prev' ? -1 : 1); break;
     case 'cal-today': ui.anchor = today(); ui.sel = today(); renderMain(); break;
     case 'sel-day': case 'open-day': { const dd = el.dataset.d; ui.sel = dd; if(ui.sheet) closeAll(); ui.day = dd===today() ? null : dd; ui.tab = 'today'; renderMain(); $('#view').scrollTop = 0; break; }
 
@@ -829,11 +858,15 @@ async function importBackup(input){
   closeAll(); ui.tab = 'today'; ui.pid = null; renderMain(); toast(DEV.viewOnly ? '보기 전용으로 불러왔습니다' : '복원했습니다');
 }
 
+function moveCal(s){
+  if(ui.cal==='week') ui.anchor = addD(ui.anchor, 7*s);
+  else { const x = pd(ui.anchor); const n = new Date(x.getFullYear(), x.getMonth()+s, 1); ui.anchor = ymd(n); const t = today(); ui.sel = (pd(t).getMonth()===n.getMonth() && pd(t).getFullYear()===n.getFullYear()) ? t : ui.anchor; }
+  renderMain(); $('#view').scrollTop = 0; }
 function moveDay(n){ const v = $('#view'); ui.day = addD(ui.day || today(), n); if(ui.day===today()) ui.day = null; renderMain(); v.scrollTop = 0; }
-let swX = 0, swY = 0, swOK = false;
-document.addEventListener('touchstart', e=>{ swOK = ui.tab==='today' && !ui.sheet && !!e.target.closest('#view') && !e.target.closest('input,textarea'); swX = e.touches[0].clientX; swY = e.touches[0].clientY; }, { passive:true });
+let swX = 0, swY = 0, swOK = false, swSkip = false;   // swSkip: 넘긴 직후 손가락 끝의 '눌림'이 날짜 선택으로 잡히지 않게
+document.addEventListener('touchstart', e=>{ swOK = (ui.tab==='today' || ui.tab==='cal') && !ui.sheet && !!e.target.closest('#view') && !e.target.closest('input,textarea'); swX = e.touches[0].clientX; swY = e.touches[0].clientY; }, { passive:true });
 document.addEventListener('touchend', e=>{ if(!swOK) return; const dx = e.changedTouches[0].clientX - swX, dy = e.changedTouches[0].clientY - swY;
-  if(Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy)*1.6) moveDay(dx < 0 ? 1 : -1); }, { passive:true });
+  if(Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)*1.5){ swSkip = true; setTimeout(()=>swSkip=false, 350); if(ui.tab==='cal') moveCal(dx < 0 ? 1 : -1); else moveDay(dx < 0 ? 1 : -1); } }, { passive:true });
 
 // 프로젝트 순서: 왼쪽 손잡이를 잡고 위아래로 끌기
 let drag = null;
