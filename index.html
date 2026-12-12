@@ -158,6 +158,14 @@ textarea.note{min-height:120px}
 .pchip{height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--line);background:#fff;font-size:14px}
 .pchip.on{border-width:2px;font-weight:700}
 .pchip.add{border-style:dashed;color:var(--sub);background:none}
+.g7w{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.g7w .tchip{height:40px;font-size:14px;padding:0}
+.rep{color:var(--sub);display:inline-flex;vertical-align:-1px}
+.rcard{display:flex;flex-direction:column;gap:6px;text-align:left;padding:12px 14px;width:100%}
+.rcard .prow .meta{margin-left:auto}
+.rcard.pdone{opacity:.5}
+.rprev{font-size:13px}
+.sbody > .btn{flex:none}
 .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .g2 .tchip{font-size:13px}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -204,7 +212,7 @@ textarea.note{min-height:120px}
 
 <script>
 'use strict';
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const SCHEMA = 1;
 
 /* ===== 아이콘 ===== */
@@ -225,6 +233,7 @@ const I = {
   navCal: sv('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>', 22),
   navProj: sv('<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>', 22),
   grip: sv('<circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/>', 22),
+  rep: sv('<path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>', 12),
   navSearch: sv('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', 22),
 };
 const COLORS = [
@@ -276,7 +285,7 @@ const empty = m => `<div class="empty">${h(m)}</div>`;
 let S, DEV;
 function emptyState(){
   return { schema:SCHEMA, projects:[{ id:uid(), name:'개인', color:7, archived:false, createdAt:Date.now() }],
-    logs:[], tasks:[], periods:[], settings:{ lastProjectId:null, lastBackup:null } };
+    logs:[], tasks:[], periods:[], rules:[], settings:{ lastProjectId:null, lastBackup:null } };
 }
 // 저장 형식이 바뀌는 업데이트에 대비: 바꾸기 전 원본을 따로 보관한 뒤 새 형식으로 변환
 async function migrate(s){
@@ -287,7 +296,7 @@ async function migrate(s){
     // (앞으로 버전이 올라가면 여기에 변환 단계를 추가)
     s.schema = SCHEMA;
   }
-  for(const k of ['projects','logs','tasks','periods']) if(!Array.isArray(s[k])) s[k] = [];
+  for(const k of ['projects','logs','tasks','periods','rules']) if(!Array.isArray(s[k])) s[k] = [];
   s.settings = s.settings || {};
   return s;
 }
@@ -300,11 +309,67 @@ const activeProjects = () => S.projects.filter(p=>!p.archived).sort(porder);
 const nextOrder = () => S.projects.reduce((m,p)=>Math.max(m, p.order ?? 0), 0) + 1;
 function chip(pid){ const p = P(pid); if(!p) return ''; const c = col(pid); return `<span class="chip" style="background:${c.bg};color:${c.fg}">${h(p.name)}</span>`; }
 function projCounts(pid){
-  const l = S.logs.filter(x=>x.projectId===pid).length, t = S.tasks.filter(x=>x.projectId===pid).length, p = S.periods.filter(x=>x.projectId===pid).length;
-  return { total:l+t+p, text:[l?`기록 ${l}개`:'', t?`할 일 ${t}개`:'', p?`기간 할 일 ${p}개`:''].filter(Boolean).join(', ') };
+  const l = S.logs.filter(x=>x.projectId===pid).length, t = S.tasks.filter(x=>x.projectId===pid).length, p = S.periods.filter(x=>x.projectId===pid).length, r = S.rules.filter(x=>x.projectId===pid).length;
+  return { total:l+t+p+r, text:[l?`기록 ${l}개`:'', t?`할 일 ${t}개`:'', p?`기간 할 일 ${p}개`:'', r?`반복 일정 ${r}개`:''].filter(Boolean).join(', ') };
 }
 function defaultProject(){ const id = S.settings.lastProjectId; return (P(id) && !P(id).archived) ? id : (activeProjects()[0]||{}).id || null; }
 function nextColor(){ const used = activeProjects().map(p=>p.color); for(let i=0;i<7;i++) if(!used.includes(i)) return i; return S.projects.length % 8; }
+
+/* ===== 반복 일정 =====
+   규칙만 저장하고, 날짜마다의 일정은 화면을 그릴 때 계산합니다. 완료한 날짜(done)·뺀 날짜(skip)만 따로 기록. */
+const NTH = ['','첫째','둘째','셋째','넷째','마지막'];
+const lastDay = (y,m) => new Date(y,m+1,0).getDate();
+function monthTarget(r, y, m){   // 그 달에 해당하는 날짜(주말 조정 포함)
+  if(r.freq==='mday'){
+    const ld = lastDay(y,m), dd = r.mday===0 ? ld : Math.min(r.mday, ld), d = new Date(y,m,dd), w = d.getDay();
+    if(r.shift==='before' && (w===0||w===6)) d.setDate(d.getDate() - (w===6?1:2));
+    if(r.shift==='after' && (w===0||w===6)) d.setDate(d.getDate() + (w===6?2:1));
+    return ymd(d);
+  }
+  if(r.freq==='nth'){
+    if(r.nth===5){ const d = new Date(y,m,lastDay(y,m)); d.setDate(d.getDate() - ((d.getDay() - r.wday + 7) % 7)); return ymd(d); }
+    const d = new Date(y,m,1); d.setDate(1 + ((r.wday - d.getDay() + 7) % 7) + (r.nth-1)*7);
+    return d.getMonth()===m ? ymd(d) : null;
+  }
+  return null;
+}
+function ruleHits(r, d){
+  if(d < r.start || (r.end && d > r.end) || (r.skip||[]).includes(d)) return false;
+  const x = pd(d);
+  if(r.freq==='week'){
+    if(!(r.wdays||[]).includes(x.getDay())) return false;
+    return (r.every||1)===1 || (diff(sunday(r.start), sunday(d))/7) % 2 === 0;
+  }
+  for(const k of [-1,0,1]){ const t = new Date(x.getFullYear(), x.getMonth()+k, 1); if(monthTarget(r, t.getFullYear(), t.getMonth())===d) return true; }
+  return false;
+}
+function occOn(d){
+  return S.rules.filter(r=>ruleHits(r,d)).map(r=>({ id:r.id+'@'+d, rid:r.id, projectId:r.projectId, title:r.title, date:d, time:r.time||'', tmode:r.time?(r.tmode||'at'):'', done:(r.done||[]).includes(d), createdAt:r.createdAt, recur:true }));
+}
+const tasksOn = d => [...S.tasks.filter(x=>x.date===d), ...occOn(d)].sort(byTask);
+function nextOccs(r, n=4, from=today()){
+  const out = []; let d = from < r.start ? r.start : from;
+  for(let i=0; i<800 && out.length<n; i++, d = addD(d,1)){ if(r.end && d > r.end) break; if(ruleHits(r,d)) out.push(d); }
+  return out;
+}
+function ruleText(r){
+  let t = r.freq==='week' ? `${(r.every||1)===2?'격주':'매주'} ${[0,1,2,3,4,5,6].filter(i=>(r.wdays||[]).includes(i)).map(i=>WD[i]).join('·')}요일`
+    : r.freq==='mday' ? `매달 ${r.mday===0?'말일':r.mday+'일'}${r.shift==='before'?' (주말이면 앞 평일)':r.shift==='after'?' (주말이면 뒤 평일)':''}`
+    : `매달 ${NTH[r.nth]} 주 ${WD[r.wday]}요일`;
+  if(r.time) t += ' ' + (r.tmode==='by' ? r.time+'까지' : r.time);
+  return t;
+}
+function rulePrev(d){ const pv = nextOccs({ ...d, mday:+d.mday, nth:+d.nth, wday:+d.wday, every:+d.every, skip:d.skip||[] }, 4);
+  return `<b>다음 일정</b> ${pv.length?pv.map(fmtSW).join(' · '):'해당하는 날이 없습니다'}`; }
+// 날짜·시간 칸을 바꾸면 '다음 일정' 미리보기만 바로 다시 계산
+document.addEventListener('change', e=>{ if(!ui.sheet || ui.sheet.type!=='rule' || !e.target.closest('#sheet')) return; collect(); const b = $('.rprev'); if(b) b.innerHTML = rulePrev(ui.sheet.draft); });
+function ruleCard(r){
+  const nx = nextOccs(r,1)[0], ended = r.end && r.end < today();
+  return `<button class="card rcard ${ended?'pdone':''}" data-act="edit-rule" data-id="${r.id}">
+    <span class="prow">${chip(r.projectId)}<span class="meta">${ended?'끝남':nx?'다음 '+fmtSW(nx):''}</span></span>
+    <span class="ptitle">${I.rep} ${h(r.title)}</span>
+    <span class="meta">${ruleText(r)} · ${fmtS(r.start)}${r.end?' – '+fmtS(r.end):'부터 계속'}</span></button>`;
+}
 
 /* ===== 화면 상태 ===== */
 const ui = { day:null, pfrom:'', pto:'', pfull:true, tab:'cal', cal:'month', anchor:today(), sel:today(), pid:null, filter:'all', pq:'', q:'', sheet:null, stack:[] };
@@ -330,6 +395,10 @@ function taskRow(x, o={}){
     o.showDate ? `<span${late?' class="red"':''}>${x.date?fmtSW(x.date):'마감 없음'}${late?' · 밀림':''}</span>` : '',
     src ? `<span>${fmtS(src.date)} ${h(src.type||'기록')}에서</span>` : '',
     per ? `<span>${h(per.title)}</span>` : '' ].filter(Boolean).join('');
+  if(x.recur) return `<div class="row ${x.done?'done':''}">
+    <input type="checkbox" ${x.done?'checked':''} data-act="toggle-occ" data-id="${x.rid}" data-d="${x.date}" aria-label="${h(x.title)} 완료" ${DEV.viewOnly?'disabled':''}>
+    <button class="rowmain" data-act="edit-rule" data-id="${x.rid}" data-d="${x.date}"><span class="ttl">${x.time?`<b class="tm">${timeText(x)}</b> `:''}${h(x.title)} <span class="rep">${I.rep}</span></span>${meta?`<span class="meta">${meta}</span>`:''}</button>
+  </div>`;
   return `<div class="row ${x.done?'done':''}">
     <input type="checkbox" ${x.done?'checked':''} data-act="toggle" data-id="${x.id}" aria-label="${h(x.title)} 완료" ${DEV.viewOnly?'disabled':''}>
     <button class="rowmain" data-act="edit-task" data-id="${x.id}"><span class="ttl">${x.time?`<b class="tm">${timeText(x)}</b> `:''}${h(x.title)}</span>${meta?`<span class="meta">${meta}</span>`:''}</button>
@@ -368,7 +437,7 @@ function dayLabel(d){ const n = diff(today(), d); return n===0?'오늘':n===-1?'
 function vToday(){
   const t = ui.day || today(), isToday = t === today();
   const periods = S.periods.filter(p=>!p.done && p.start<=t && (isToday || p.end>=t)).sort((a,b)=>a.end.localeCompare(b.end));
-  const tt = S.tasks.filter(x=>x.date===t).sort(byTask);
+  const tt = tasksOn(t);
   const over = isToday ? S.tasks.filter(x=>!x.done && x.date && x.date<t).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||''))) : [];
   const logs = S.logs.filter(l=>l.date===t).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
   const nodue = isToday ? S.tasks.filter(x=>!x.date && !x.done).sort((a,b)=>a.createdAt-b.createdAt) : [];
@@ -404,7 +473,7 @@ function vWeek(){
     return `<button class="pbar ${p.done?'pdone':''}" style="grid-column:${a+1} / ${b+2};background:${c.solid};color:${c.tx};border-radius:${L}px ${R}px ${R}px ${L}px" data-act="open-period" data-id="${p.id}">${p.start<ws?'← ':''}${h(p.title)}${p.end>we?' →':''}</button>`; }).join('');
   let days = '';
   for(let i=0;i<7;i++){
-    const d = addD(ws,i), dt = pd(d), tasks = S.tasks.filter(x=>x.date===d).sort(byTask), logs = S.logs.filter(l=>l.date===d), ts = typeSummary(logs);
+    const d = addD(ws,i), dt = pd(d), tasks = tasksOn(d), logs = S.logs.filter(l=>l.date===d), ts = typeSummary(logs);
     days += `<div class="card day ${d===t?'today':''}">
       <button class="dhead" data-act="open-day" data-d="${d}"><span class="wd ${wdc(d)}">${WD[dt.getDay()]}</span><span class="dn ${wdc(d)}">${dt.getDate()}</span></button>
       <div class="dbody">${tasks.map(x=>taskRow(x)).join('')}
@@ -438,7 +507,7 @@ function vMonth(){
     let cells = '';
     for(let i=0;i<7;i++){
       const d = addD(ws,i), out = pd(d).getMonth() !== a.getMonth();
-      const pids = [...new Set([...S.tasks.filter(x=>x.date===d).map(x=>x.projectId), ...S.logs.filter(l=>l.date===d).map(l=>l.projectId)])].slice(0,4);
+      const pids = [...new Set([...tasksOn(d).map(x=>x.projectId), ...S.logs.filter(l=>l.date===d).map(l=>l.projectId)])].slice(0,4);
       cells += `<button class="mc ${out?'out':''} ${d===t?'today':''} ${d===ui.sel?'sel':''}" style="grid-column:${i+1};grid-row:1 / ${nl+3}" data-act="sel-day" data-d="${d}" aria-label="${fmtD(d)}"><span class="mn ${wdc(d)}">${pd(d).getDate()}</span><span class="dots">${pids.map(id=>`<i style="background:${col(id).solid}"></i>`).join('')}${hidden[i]?`<em>+${hidden[i]}</em>`:''}</span></button>`;
     }
     html += `<div class="mweek" style="grid-template-rows:24px ${nl?`repeat(${nl},17px) `:''}minmax(18px,1fr)">${cells}${bars}</div>`;
@@ -447,7 +516,7 @@ function vMonth(){
 }
 function dayContent(d){
   const ps = S.periods.filter(p=>p.start<=d && p.end>=d);
-  const tasks = S.tasks.filter(x=>x.date===d).sort(byTask);
+  const tasks = tasksOn(d);
   const logs = S.logs.filter(l=>l.date===d).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
   return (ps.length?`<div class="list">${ps.map(periodCard).join('')}</div>`:'')
     + (tasks.length?`<div class="card">${tasks.map(x=>taskRow(x)).join('')}</div>`:'')
@@ -470,10 +539,12 @@ function vProjDetail(){
   const first = [...logsAll.map(l=>l.date), ...S.tasks.filter(x=>x.projectId===p.id).map(x=>x.date), ...S.periods.filter(x=>x.projectId===p.id).map(x=>x.start)].sort()[0];
   const open = S.tasks.filter(x=>x.projectId===p.id && !x.done).sort(byDue);
   const pers = S.periods.filter(x=>x.projectId===p.id).sort((a,b)=>(a.done-b.done) || a.start.localeCompare(b.start));
+  const rules = S.rules.filter(x=>x.projectId===p.id).sort((a,b)=>a.start.localeCompare(b.start));
   return `<header class="top"><button class="icon" data-act="proj-back" aria-label="프로젝트 목록">${I.left}</button><span class="pdot" style="background:${c.solid}"></span><h1 class="grow">${h(p.name)}</h1>${DEV.viewOnly?'':`<button class="btn sm ghost" data-act="edit-proj" data-id="${p.id}">수정</button>`}</header>
   <div class="pad">
     <div class="meta" style="padding:0 4px">${first?fmtS(first)+' 시작 · ':''}기록 ${logsAll.length} · 남은 할 일 ${open.length}${p.archived?' · 완료한 프로젝트':''}</div>
     ${pers.length?`<section><h2>기간 할 일</h2><div class="list">${pers.map(periodCard).join('')}</div></section>`:''}
+    ${rules.length?`<section><h2>반복 일정</h2><div class="list">${rules.map(ruleCard).join('')}</div></section>`:''}
     ${open.length?`<section><h2>남은 할 일</h2><div class="card">${open.map(x=>taskRow(x,{noChip:true,showDate:true})).join('')}</div></section>`:''}
     <section><h2>지금까지의 기록</h2>
       <details class="card sect filt" ${ui.pfrom||ui.pto||ui.filter!=='all'||ui.pq?'open':''}><summary>기간 · 종류 · 검색으로 골라 보기</summary>
@@ -514,8 +585,10 @@ function searchRes(){
   const L = S.logs.filter(l=>(l.body+' '+(l.who||'')+' '+(l.type||'')).toLowerCase().includes(q)).sort(byDateDesc);
   const T = S.tasks.filter(x=>x.title.toLowerCase().includes(q)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const Pp = S.periods.filter(x=>(x.title+' '+(x.note||'')).toLowerCase().includes(q));
-  if(!L.length && !T.length && !Pp.length) return empty('찾는 내용이 없습니다');
+  const Rr = S.rules.filter(x=>(x.title+' '+(x.note||'')).toLowerCase().includes(q));
+  if(!L.length && !T.length && !Pp.length && !Rr.length) return empty('찾는 내용이 없습니다');
   return `<div class="pad" style="padding:0">
+    ${Rr.length?`<section><h2>반복 일정 ${Rr.length}</h2><div class="list">${Rr.map(ruleCard).join('')}</div></section>`:''}
     ${Pp.length?`<section><h2>기간 할 일 ${Pp.length}</h2><div class="list">${Pp.map(periodCard).join('')}</div></section>`:''}
     ${T.length?`<section><h2>할 일 ${T.length}</h2><div class="card">${T.slice(0,100).map(x=>taskRow(x,{showDate:true})).join('')}</div></section>`:''}
     ${L.length?`<section><h2>기록 ${L.length}</h2><div class="list">${L.slice(0,200).map(l=>logCard(l,{showDate:true,full:true})).join('')}</div></section>`:''}
@@ -539,7 +612,8 @@ function projPicker(sel){
 const SHEETS = {
   choose: () => head('새로 쓰기') + `<div class="sbody"><div class="choose">
     <button data-act="new-log"><b>기록</b><span>오늘 한 일, 통화, 회의 내용 — 가장 자주 쓰는 것</span></button>
-    <button data-act="new-task"><b>할 일</b><span>그날 안에 · 시간까지 · 기간 동안 할 일</span></button></div></div>`,
+    <button data-act="new-task"><b>할 일</b><span>그날 안에 · 시간까지 · 기간 동안 할 일</span></button>
+    <button data-act="new-rule"><b>반복 일정</b><span>매주 금요일 강의 · 매달 25일 · 셋째 주 수요일 자문</span></button></div></div>`,
 
   log: sh => { const d = sh.draft, existing = sh.id ? S.tasks.filter(x=>x.logId===sh.id) : [];
     return head(sh.id?'기록 수정':'새 기록') + `<div class="sbody">
@@ -609,6 +683,30 @@ const SHEETS = {
       ${DEV.viewOnly?'':`<button class="btn ghost full" data-act="period-done" data-id="${p.id}">${p.done?'다시 진행 중으로':'완료 처리'}</button>`}
     </div>`; },
 
+  rule: sh => { const d = sh.draft;
+    const wchips = (sel, act, multi) => `<div class="g7w">${[0,1,2,3,4,5,6].map(i=>`<button class="tchip ${(multi?sel.includes(i):sel===i)?'on':''} ${i===0?'sun':i===6?'sat':''}" data-act="${act}" data-v="${i}">${WD[i]}</button>`).join('')}</div>`;
+    return head(sh.id?'반복 일정 수정':'새 반복 일정') + `<div class="sbody">
+      <div class="fld"><div class="lbl">프로젝트</div>${projPicker(d.projectId)}</div>
+      <div class="fld"><label class="lbl" for="f-title">이름</label><input id="f-title" class="field" value="${h(d.title)}" placeholder="예: OO대 강의, 월간 보고서 제출, 도시계획 자문"></div>
+      <div class="fld"><div class="lbl">반복</div>
+        <div class="g3">${[['week','매주'],['mday','매달 날짜'],['nth','매달 몇째 주']].map(([k,t])=>`<button class="tchip ${d.freq===k?'on':''}" data-act="pick-freq" data-v="${k}">${t}</button>`).join('')}</div></div>
+      ${d.freq==='week'?`<div class="fld"><div class="lbl">요일 (여러 개 가능)</div>${wchips(d.wdays,'pick-wdays',true)}
+        <div class="chips" style="margin-top:8px"><button class="fchip ${+d.every!==2?'on':''}" data-act="pick-every" data-v="1">매주</button><button class="fchip ${+d.every===2?'on':''}" data-act="pick-every" data-v="2">격주 (시작일 주부터)</button></div></div>`:''}
+      ${d.freq==='mday'?`<div class="fld"><label class="lbl" for="f-mday">날짜</label><select id="f-mday" class="field">${[...Array(31)].map((_,i)=>`<option value="${i+1}" ${+d.mday===i+1?'selected':''}>${i+1}일</option>`).join('')}<option value="0" ${+d.mday===0?'selected':''}>말일</option></select>
+        <div class="lbl" style="margin-top:10px">주말에 걸리면</div>
+        <div class="chips">${[['','그대로'],['before','앞 평일(금)로'],['after','뒤 평일(월)로']].map(([k,t])=>`<button class="fchip ${(d.shift||'')===k?'on':''}" data-act="pick-shift" data-v="${k}">${t}</button>`).join('')}</div></div>`:''}
+      ${d.freq==='nth'?`<div class="fld"><div class="lbl">몇째 주</div><div class="chips">${[1,2,3,4,5].map(n=>`<button class="fchip ${+d.nth===n?'on':''}" data-act="pick-nth" data-v="${n}">${NTH[n]}</button>`).join('')}</div>
+        <div class="lbl" style="margin-top:10px">요일</div>${wchips(+d.wday,'pick-wday',false)}</div>`:''}
+      <div class="fld two"><div><label class="lbl" for="f-rtime">시간 (선택)</label><input id="f-rtime" type="time" class="field" value="${d.time||''}"></div><div></div></div>
+      ${d.time?`<div class="chips"><button class="fchip ${d.tmode!=='by'?'on':''}" data-act="pick-tmode" data-v="at">이 시각에 하기 (강의·자문 등)</button><button class="fchip ${d.tmode==='by'?'on':''}" data-act="pick-tmode" data-v="by">이 시간까지 끝내기</button></div>`:''}
+      <div class="fld two"><div><label class="lbl" for="f-start">시작</label><input id="f-start" type="date" class="field" value="${d.start}"></div><div><label class="lbl" for="f-end">끝 (비우면 계속)</label><input id="f-end" type="date" class="field" value="${d.end||''}"></div></div>
+      <div class="fld"><label class="lbl" for="f-note">비고 (선택)</label><textarea id="f-note" class="field note" placeholder="예: 강의실 302호, 자료는 전날까지 메일">${h(d.note)}</textarea></div>
+      <div class="note-box rprev">${rulePrev(d)}</div>
+      ${sh.id && sh.occ && !DEV.viewOnly?`<button class="btn ghost full" data-act="skip-occ">${fmtSW(sh.occ)} 이 날만 빼기 (휴강 등)</button>`:''}
+      ${sh.id && (d.skip||[]).length?`<div class="meta">뺀 날: ${d.skip.slice().sort().map(fmtS).join(', ')} <button class="link" data-act="unskip">모두 되돌리기</button></div>`:''}
+      ${sh.id?`<button class="btn danger full" data-act="del-rule">이 반복 일정 삭제</button>`:''}
+    </div><div class="sfoot"><button class="btn full" data-act="save-rule">저장</button></div>`; },
+
   day: sh => head(fmtD(sh.date)) + `<div class="sbody">${dayContent(sh.date)}</div>`,
 
   projedit: sh => { const d = sh.draft;
@@ -657,6 +755,7 @@ function collect(){
     document.querySelectorAll('[data-nt]').forEach(e=>{ const r = d.newTasks[+e.dataset.nt]; if(r) r[e.dataset.k] = e.value; }); }
   if(sh.type==='task'){ set('title','f-title'); set('time','f-ttime'); const dt = v('f-date'); if(dt) d.date = dt; const st = v('f-start'), en = v('f-end'); if(st) d.start = st; if(en) d.end = en; const pp = v('f-per'); if(pp !== undefined) d.periodId = pp || null; }
   if(sh.type==='period'){ set('title','f-title'); set('note','f-note'); const a = v('f-start'), b = v('f-end'); if(a) d.start = a; if(b) d.end = b; }
+  if(sh.type==='rule'){ set('title','f-title'); set('note','f-note'); set('time','f-rtime'); set('mday','f-mday'); const a = v('f-start'), b = v('f-end'); if(a) d.start = a; if(b !== undefined) d.end = b; }
   if(sh.type==='projedit'){ set('name','f-name'); }
 }
 function openSheet(s, replace=false){
@@ -673,7 +772,7 @@ function closeAll(){ const n = ui.stack.length + (ui.sheet?1:0); ui.sheet = null
 function refresh(){ collect(); renderMain(); if(ui.sheet) renderSheet(); }
 
 /* ===== 동작 ===== */
-const WRITE = new Set(['toggle','fab','new-log','new-task','new-period','new-subtask','new-proj','save-log','save-task','save-period','save-proj','del-log','del-task','del-period','del-proj','move-proj','period-done','edit-period','edit-proj','quick-proj','export','share-backup']);
+const WRITE = new Set(['toggle','toggle-occ','new-rule','save-rule','del-rule','skip-occ','unskip','fab','new-log','new-task','new-period','new-subtask','new-proj','save-log','save-task','save-period','save-proj','del-log','del-task','del-period','del-proj','move-proj','period-done','edit-period','edit-proj','quick-proj','export','share-backup']);
 let importMode = null;
 document.addEventListener('click', async e => {
   if(swSkip) return;
@@ -740,6 +839,30 @@ document.addEventListener('click', async e => {
       S.settings.lastProjectId = d.projectId; await save(); closeSheet(); toast('저장했습니다'); break; }
     case 'del-task': if(!confirm('이 할 일을 삭제할까요?')) return; S.tasks = S.tasks.filter(x=>x.id!==sh.id); await save(); closeSheet(); break;
 
+    case 'toggle-occ': { const r = S.rules.find(x=>x.id===id); if(!r) return; const dd = el.dataset.d; r.done = r.done||[];
+      r.done = r.done.includes(dd) ? r.done.filter(x=>x!==dd) : [...r.done, dd]; await save(); refresh(); break; }
+    case 'new-rule': { const t = today();
+      openSheet({ type:'rule', draft:{ projectId:defaultProject(), title:'', freq:'week', wdays:[pd(t).getDay()], every:1, mday:pd(t).getDate(), shift:'', nth:1, wday:pd(t).getDay(), time:'', tmode:'at', start:t, end:'', note:'', skip:[] } }, sh && sh.type==='choose'); break; }
+    case 'edit-rule': { const r = S.rules.find(x=>x.id===id); if(!r) return;
+      openSheet({ type:'rule', id, occ:el.dataset.d||null, draft:{ ...clean(r), wdays:[...(r.wdays||[])], skip:[...(r.skip||[])], end:r.end||'', note:r.note||'' } }); break; }
+    case 'pick-freq': collect(); d.freq = el.dataset.v; renderSheet(); break;
+    case 'pick-wdays': { collect(); const i = +el.dataset.v; d.wdays = d.wdays.includes(i) ? d.wdays.filter(x=>x!==i) : [...d.wdays, i]; renderSheet(); break; }
+    case 'pick-every': collect(); d.every = +el.dataset.v; renderSheet(); break;
+    case 'pick-shift': collect(); d.shift = el.dataset.v; renderSheet(); break;
+    case 'pick-nth': collect(); d.nth = +el.dataset.v; renderSheet(); break;
+    case 'pick-wday': collect(); d.wday = +el.dataset.v; renderSheet(); break;
+    case 'skip-occ': { const r = S.rules.find(x=>x.id===sh.id); if(!r || !sh.occ) return; r.skip = [...new Set([...(r.skip||[]), sh.occ])]; await save(); closeSheet(); toast(fmtS(sh.occ)+' 일정을 뺐습니다'); break; }
+    case 'unskip': { collect(); d.skip = []; renderSheet(); break; }
+    case 'save-rule': { collect(); if(!d.projectId) return toast('프로젝트를 골라 주세요'); if(!d.title.trim()) return toast('이름을 적어 주세요');
+      if(d.freq==='week' && !d.wdays.length) return toast('요일을 골라 주세요');
+      if(d.end && d.end < d.start) return toast('끝 날짜가 시작일보다 빠릅니다');
+      const r = { projectId:d.projectId, title:d.title.trim(), freq:d.freq, wdays:d.freq==='week'?d.wdays.slice().sort():[], every:d.freq==='week'?(+d.every||1):1,
+        mday:+d.mday, shift:d.freq==='mday'?(d.shift||''):'', nth:+d.nth, wday:+d.wday, time:d.time||'', tmode:d.time?(d.tmode||'at'):'', start:d.start, end:d.end||'', note:d.note||'', skip:d.skip||[] };
+      if(sh.id) Object.assign(S.rules.find(x=>x.id===sh.id), r);
+      else S.rules.push({ id:uid(), ...r, done:[], createdAt:Date.now() });
+      S.settings.lastProjectId = d.projectId; await save(); closeSheet(); toast('저장했습니다'); break; }
+    case 'del-rule': if(!confirm('이 반복 일정을 삭제할까요?\\n지난 날짜에 표시되던 것도 함께 사라집니다.\\n끝난 일정이라면 삭제 대신 "끝" 날짜를 넣는 방법도 있습니다.')) return;
+      S.rules = S.rules.filter(x=>x.id!==sh.id); await save(); closeSheet(); toast('삭제했습니다'); break;
     case 'new-period': openSheet({ type:'period', draft:{ projectId:defaultProject(), title:'', start:today(), end:addD(today(),6), note:'', onMonth:true } }, sh && sh.type==='choose'); break;
     case 'open-period': openSheet({ type:'pview', id }); break;
     case 'edit-period': { const p = S.periods.find(x=>x.id===id); openSheet({ type:'period', id, draft:{ projectId:p.projectId, title:p.title, start:p.start, end:p.end, note:p.note||'', onMonth:onMonth(p) } }); break; }
@@ -776,14 +899,14 @@ document.addEventListener('click', async e => {
     case 'move-proj': { collect(); const pid = sh.id, to = (document.getElementById('f-move')||{}).value; if(!to) return toast('옮길 프로젝트를 고르세요');
       const c = projCounts(pid);
       if(!confirm(`"${P(pid).name}"의 ${c.text}을(를) 모두 "${P(to).name}"(으)로 옮기고,\n"${P(pid).name}" 프로젝트는 없앱니다. 계속할까요?`)) return;
-      S.logs.forEach(x=>{ if(x.projectId===pid) x.projectId = to; }); S.tasks.forEach(x=>{ if(x.projectId===pid) x.projectId = to; }); S.periods.forEach(x=>{ if(x.projectId===pid) x.projectId = to; });
+      S.logs.forEach(x=>{ if(x.projectId===pid) x.projectId = to; }); S.tasks.forEach(x=>{ if(x.projectId===pid) x.projectId = to; }); S.periods.forEach(x=>{ if(x.projectId===pid) x.projectId = to; }); S.rules.forEach(x=>{ if(x.projectId===pid) x.projectId = to; });
       S.projects = S.projects.filter(p=>p.id!==pid); if(S.settings.lastProjectId===pid) S.settings.lastProjectId = to;
       await save(); ui.pid = (ui.pid===pid) ? to : ui.pid; closeSheet(); toast('옮겼습니다'); break; }
     case 'del-proj': { const pid = sh.id, c = projCounts(pid);
       if(c.total){
         if(!confirm(`"${P(pid).name}" 프로젝트를 삭제하면 안에 있는 ${c.text}도 모두 함께 삭제됩니다.\n되돌릴 수 없습니다. 계속할까요?`)) return;
         if(!confirm('정말 삭제할까요? 내용을 살리려면 취소하고 "다른 프로젝트로 옮기기"를 쓰세요.')) return;
-        S.logs = S.logs.filter(x=>x.projectId!==pid); S.tasks = S.tasks.filter(x=>x.projectId!==pid); S.periods = S.periods.filter(x=>x.projectId!==pid);
+        S.logs = S.logs.filter(x=>x.projectId!==pid); S.tasks = S.tasks.filter(x=>x.projectId!==pid); S.periods = S.periods.filter(x=>x.projectId!==pid); S.rules = S.rules.filter(x=>x.projectId!==pid);
       } else if(!confirm('이 프로젝트를 삭제할까요?')) return;
       S.projects = S.projects.filter(p=>p.id!==pid); if(S.settings.lastProjectId===pid) S.settings.lastProjectId = null;
       await save(); ui.pid = null; closeSheet(); toast('삭제했습니다'); break; }
@@ -896,7 +1019,7 @@ window.FIREBASE_CONFIG = {
   appId: "1:476005197011:web:171ced43d9196c83ff2026"
 };
 const SYNC = { user:null, unsub:null, last:{}, starting:false };
-const KINDS = [['project','projects'],['log','logs'],['task','tasks'],['period','periods']];
+const KINDS = [['project','projects'],['log','logs'],['task','tasks'],['period','periods'],['rule','rules']];
 const clean = o => JSON.parse(JSON.stringify(o));
 const stableStr = o => JSON.stringify(o, Object.keys(o).sort());
 function localItems(){ const m = {}; for(const [k,arr] of KINDS) for(const x of S[arr]) m[x.id] = clean({ ...x, _k:k }); return m; }
@@ -937,15 +1060,15 @@ async function startSync(user){
     for(const [,arr] of KINDS) S[arr] = S[arr].filter(x=>!dead.has(x.id));
     SYNC.last = {};
     if(live.length){
-      const R = { projects:[], logs:[], tasks:[], periods:[] };
+      const R = { projects:[], logs:[], tasks:[], periods:[], rules:[] };
       for(const r of live){ const full = fromRemote(r); SYNC.last[r.id] = stableStr(full); const it = { ...full }; delete it._k; R[KINDS.find(k=>k[0]===r.data._k)[1]].push(it); }
-      const fresh = !S.logs.length && !S.tasks.length && !S.periods.length;
+      const fresh = !S.logs.length && !S.tasks.length && !S.periods.length && !S.rules.length;
       if(fresh){ for(const [,arr] of KINDS) S[arr] = R[arr]; }
       else {
         const remap = {};   // 이름이 같은 프로젝트는 하나로 합침 (예: 두 기기의 '개인')
         for(const lp of S.projects){ const rp = R.projects.find(p=>p.name===lp.name && p.id!==lp.id); if(rp) remap[lp.id] = rp.id; }
         S.projects = S.projects.filter(p=>!remap[p.id]);
-        for(const arr of ['logs','tasks','periods']) S[arr].forEach(x=>{ if(remap[x.projectId]) x.projectId = remap[x.projectId]; });
+        for(const arr of ['logs','tasks','periods','rules']) S[arr].forEach(x=>{ if(remap[x.projectId]) x.projectId = remap[x.projectId]; });
         if(remap[S.settings.lastProjectId]) S.settings.lastProjectId = remap[S.settings.lastProjectId];
         for(const [,arr] of KINDS){ const ids = new Set(R[arr].map(x=>x.id)); S[arr] = [ ...R[arr], ...S[arr].filter(x=>!ids.has(x.id)) ]; }
       }
